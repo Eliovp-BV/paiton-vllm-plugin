@@ -72,8 +72,12 @@ DFLASH2_SO = 'PAITON_INK2_DFLASH2_SO'  # the image's DFlash2 drafter library
 
 # 16 GB cards (RX 9070 / 9070 XT, RX 9060 XT 16 GB). Model and drafter take about 20 GiB, so the routed experts the
 # card cannot hold stay in pinned host memory and a miss is fetched, never skipped: the output stays exact.
-SMALL_CARD_GIB = 20.0    # free VRAM below this at start selects the profile
+# The profile is chosen from the free VRAM, never a card name: when every expert fits beside a 32K cache in the 32 GB
+# path's own setting (vision on, 512 prompt tokens per forward; about 21.5 GiB free with format 4), the experts all stay
+# on the card; with less, the pool path (about 20 GiB free and under: 16 GB cards, cards shared with a desktop).
 SMALL_CONTEXT = 32768    # its default context; --max-model-len 65536 for 64K (a smaller expert pool, more misses)
+SMALL_CHUNK = 256        # prompt tokens per forward on the pool path; each 256 more cost 0.47 GiB of window cache
+FULL_CHUNK = 512         # the 32 GB path's --max-num-batched-tokens (command())
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
 DRAFTER_GIB, DFLASH2_GIB, VISION_GIB = 0.69, 0.92, 0.59
 EXPERTS_GIB, EMBED_GIB = 14.59, 0.86  # every expert keeps a host copy for the pool to fetch from; the embedding moves too
@@ -112,17 +116,27 @@ def card_free_gib(dri=Path('/dev/dri')):
     return min(free) / 2 ** 30 if free else None
 
 
+def pool_gib(free, context, chunk, drafter, vision, kv):
+    """(GiB left for experts, cache GiB) for one request of `context` tokens with `chunk` prompt tokens per forward."""
+    from paiton_vllm_plugin.inkling2.cache_plan import cache_bytes
+    dflash2, own = drafter == 'dflash2', bool(drafter)
+    cache = cache_bytes(context, 1, chunk, kv=kv, drafter='dflash2' if dflash2 else own) / 2 ** 30
+    rope = context * 512 / 2 ** 30 if own else 0.0
+    return (free - SMALL_FIXED_GIB + (0 if own else DRAFTER_GIB) - (DFLASH2_GIB - DRAFTER_GIB if dflash2 else 0)
+            - (VISION_GIB if vision else 0) - cache - rope), cache
+
+
+def all_experts_fit(free, drafter, kv, experts=EXPERTS_GIB):
+    """True when the 32 GB path fits: every expert (`experts` GiB) beside a 32K cache, vision on, FULL_CHUNK tokens per forward."""
+    return pool_gib(free, SMALL_CONTEXT, FULL_CHUNK, drafter, True, kv)[0] >= experts
+
+
 def small_card(free, context, drafter, vision, kv, need_pool=True, host=None):
     """(vLLM arguments, environment, plan) of the 16 GB profile; stops with the reason when it cannot run here.
     `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's."""
-    from paiton_vllm_plugin.inkling2.cache_plan import cache_bytes
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
-    dflash2, drafter = drafter == 'dflash2', bool(drafter)
-    cache = cache_bytes(context, 1, 256, kv=kv, drafter='dflash2' if dflash2 else drafter) / 2 ** 30
-    rope = context * 512 / 2 ** 30 if drafter else 0.0
-    pool = (free - SMALL_FIXED_GIB + (0 if drafter else DRAFTER_GIB) - (DFLASH2_GIB - DRAFTER_GIB if dflash2 else 0)
-            - (VISION_GIB if vision else 0) - cache - rope)
-    points = HIT[drafter]  # shortcut: the hit rates were replayed with the model's own drafter; replay with DFlash2 before the 16 GB build ships it
+    pool, cache = pool_gib(free, context, SMALL_CHUNK, drafter, vision, kv)
+    points = HIT[bool(drafter)]  # shortcut: the hit rates were replayed with the model's own drafter; replay with DFlash2 before the 16 GB build ships it
     hit = next((f'{a[1] + (b[1] - a[1]) * (pool - a[0]) / (b[0] - a[0]):.2f}' for a, b in zip(points, points[1:])
                 if a[0] <= pool <= b[0]), f'{points[-1][1]:.2f} or more' if pool > points[-1][0] else f'under {points[0][1]:.2f}')
     note = (f'16 GB profile: {free:.1f} GiB free VRAM; cache {cache:.2f} GiB for {context} tokens, one request; '
@@ -150,7 +164,7 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None):
     if whole:
         note += (f'; {whole} expert layer{"s" if whole > 1 else ""} kept whole on the card, so {pinned:.2f} GiB of host copies fit this host '
                  '(a little slower; more host memory or GTT pins them all)')
-    args = ['--max-model-len', str(context), '--max-num-seqs', '1', '--max-num-batched-tokens', '256',
+    args = ['--max-model-len', str(context), '--max-num-seqs', '1', '--max-num-batched-tokens', str(SMALL_CHUNK),
             '--kv-cache-memory-bytes', str(int(cache * 2 ** 30))]
     if not vision:
         args += ['--limit-mm-per-prompt', json.dumps({'image': 0})]
@@ -416,16 +430,17 @@ def main():
         print(json.dumps({'w3x': f'{len(layers)} of {w3x.LAYERS} expert layers 3-bit from {os.environ["PAITON_INK2_W3X"]}: '
                                  f'{experts:.2f} GiB of experts on the card instead of {EXPERTS_GIB}'}), flush=True)
     free = None if args.download_only else args.dry_run if planned else card_free_gib()
+    kv = args.kv_cache or os.environ.get('PAITON_INK2_KV', KV_CACHE)
     # the switch counts the real expert bytes: smaller 3-bit experts leave the same room for the rest
-    if free is not None and free < SMALL_CARD_GIB - (EXPERTS_GIB - experts):  # before the download: a card that cannot serve stops here
+    if free is not None and not all_experts_fit(free, drafter, kv, experts):  # before the download: a card that cannot serve stops here
         for flag, on in (('--fast', args.fast), ('--fp8-prefill', args.fp8_prefill)):
             if on:
                 raise SystemExit(f'{flag} is for 32 GB cards; this card has {free:.1f} GiB free VRAM')
         if experts < EXPERTS_GIB:
-            raise SystemExit(f'--w3x: 3-bit experts need {SMALL_CARD_GIB - (EXPERTS_GIB - experts):.1f} GiB free VRAM '
+            need = free + experts - pool_gib(free, SMALL_CONTEXT, FULL_CHUNK, drafter, True, kv)[0]
+            raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
-        small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision,
-                                      args.kv_cache or os.environ.get('PAITON_INK2_KV', 'bf16'),
+        small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
                                       need_pool=args.dry_run is None, host=host)
         print(json.dumps({'card_profile': note}), flush=True)
         for name, value in env.items():

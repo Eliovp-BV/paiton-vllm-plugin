@@ -123,6 +123,40 @@ class Inkling2SmallCard(unittest.TestCase):
         planned = server.small_card(15.9, 32768, True, False, 'bf16', need_pool=False, host=(26, 15.5))[1]
         self.assertEqual(planned['PAITON_INK2_POOL_RESIDENT'], '13')  # --plan-host: a 32 GB host, this host unread
 
+    def dry_run(self, *argv):
+        import contextlib
+        import io
+        import os
+        import sys
+        out = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['server.py', '--dry-run', *argv, '--plan-host', '64,32']), \
+                mock.patch.dict(os.environ), contextlib.redirect_stdout(out):
+            os.environ.pop('PAITON_INK2_KV', None)
+            server.main()
+        return {k: v for line in out.getvalue().splitlines() for k, v in json.loads(line).items()}
+
+    def test_the_profile_follows_the_free_vram(self):
+        edge = server.pool_gib(0.0, 32768, server.FULL_CHUNK, 'dflash2', True, 'kv4')[0]
+        edge = server.EXPERTS_GIB - edge  # the free VRAM at which every expert fits the 32 GB path's setting
+        self.assertTrue(21.0 < edge < 22.0)
+        for free, pool in ((11.5, True), (15.9, True), (19.5, True), (edge - 0.05, True), (edge + 0.05, False),
+                           (23.5, False), (31.8, False)):
+            plan = self.dry_run(str(free))
+            self.assertEqual('card_profile' in plan, pool, free)
+            env, argv = plan['environment'], plan['command']
+            self.assertEqual(env['PAITON_INK2_KV'], 'kv4')  # format 4 on both paths unless --kv-cache picks another
+            last = argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')]
+            self.assertEqual(last, str(server.SMALL_CHUNK if pool else server.FULL_CHUNK))
+            self.assertEqual('PAITON_INK2_EXPERT_POOL_GIB' in env, pool)
+        self.assertEqual(self.dry_run('15.9', '--kv-cache', 'bf16')['environment']['PAITON_INK2_KV'], 'bf16')
+
+    def test_the_pool_counts_the_chunk_window_cache(self):
+        a, ca = server.pool_gib(15.9, 32768, 256, 'dflash2', False, 'bf16')
+        b, cb = server.pool_gib(15.9, 32768, 512, 'dflash2', False, 'bf16')
+        self.assertAlmostEqual(ca, 1.70, delta=0.01)  # vLLM asked for 1.70 / 2.17 GiB at chunk 256 / 512 (c14, 26 Nov)
+        self.assertAlmostEqual(cb, 2.17, delta=0.01)
+        self.assertAlmostEqual(a - b, cb - ca, places=6)
+
     def test_refuses_a_context_that_leaves_no_pool(self):
         with self.assertRaises(SystemExit) as stop:
             self.run_small(self.host(28, 15.6), 15.9, 327680, True, False, 'bf16')
