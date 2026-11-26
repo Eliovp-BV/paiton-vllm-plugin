@@ -148,6 +148,7 @@ class Inkling2SmallCard(unittest.TestCase):
             last = argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')]
             self.assertEqual(last, str(server.SMALL_CHUNK if pool else server.FULL_CHUNK))
             self.assertEqual('PAITON_INK2_EXPERT_POOL_GIB' in env, pool)
+            self.assertEqual(env['PAITON_VRAM_HEADROOM_MIB'], str(server.SMALL_HEADROOM_MIB if pool else server.VRAM_HEADROOM_MIB))
         self.assertEqual(self.dry_run('15.9', '--kv-cache', 'bf16')['environment']['PAITON_INK2_KV'], 'bf16')
 
     def test_the_pool_counts_the_chunk_window_cache(self):

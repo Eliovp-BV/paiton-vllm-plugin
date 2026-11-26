@@ -78,6 +78,7 @@ DFLASH2_SO = 'PAITON_INK2_DFLASH2_SO'  # the image's DFlash2 drafter library
 SMALL_CONTEXT = 32768    # its default context; --max-model-len 65536 for 64K (a smaller expert pool, more misses)
 SMALL_CHUNK = 256        # prompt tokens per forward on the pool path; each 256 more cost 0.47 GiB of window cache
 FULL_CHUNK = 512         # the 32 GB path's --max-num-batched-tokens (command())
+SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
 DRAFTER_GIB, DFLASH2_GIB, VISION_GIB = 0.69, 0.92, 0.59
 EXPERTS_GIB, EMBED_GIB = 14.59, 0.86  # every expert keeps a host copy for the pool to fetch from; the embedding moves too
@@ -169,7 +170,11 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None):
     if not vision:
         args += ['--limit-mm-per-prompt', json.dumps({'image': 0})]
     env = dict(HSA_USERPTR_FOR_PAGED_MEM='0', PAITON_INK2_HOST_EMBED='1', PAITON_INK2_EXPERT_POOL_GIB=f'{pool:.2f}',
-               PAITON_INK2_KV=kv)  # the format the plan sized the cache for, not the 32 GB default
+               PAITON_INK2_KV=kv,  # the format the plan sized the cache for
+               # the plan already leaves 1 GiB unclaimed (SMALL_FIXED_GIB); the allocator cap read after warm-up took that
+               # GiB again and the first long prompt ran out (c16 at 15.9 GiB, 26 Nov: 14.39 GiB allowed, a 376 MiB
+               # prefill buffer failed)
+               PAITON_VRAM_HEADROOM_MIB=str(SMALL_HEADROOM_MIB))
     if whole:
         env['PAITON_INK2_POOL_RESIDENT'] = ','.join(map(str, RESIDENT_ORDER[:whole]))
     return args, env, note
