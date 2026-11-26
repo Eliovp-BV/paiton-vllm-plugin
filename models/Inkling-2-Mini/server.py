@@ -76,7 +76,10 @@ DFLASH2_SO = 'PAITON_INK2_DFLASH2_SO'  # the image's DFlash2 drafter library
 # path's own setting (vision on, 512 prompt tokens per forward; about 21.5 GiB free with format 4), the experts all stay
 # on the card; with less, the pool path (about 20 GiB free and under: 16 GB cards, cards shared with a desktop).
 SMALL_CONTEXT = 32768    # its default context; --max-model-len 65536 for 64K (a smaller expert pool, more misses)
-SMALL_CHUNK = 256        # prompt tokens per forward on the pool path; each 256 more cost 0.47 GiB of window cache
+# Prompt tokens per forward on the pool path; each 256 more cost 0.47 GiB of window cache, taken from the pool. Served on
+# c16 at 15.9 GiB (26 Nov, bf16, mirrored): first token at 32,120 tokens 41.7 / 26.0 / 18.3 s at 256 / 512 / 1,024,
+# decode after it 88.4 / 84.9 / 76.4 tok/s, same text. --prefill-chunk picks another.
+SMALL_CHUNK = 512
 FULL_CHUNK = 512         # the 32 GB path's --max-num-batched-tokens (command())
 SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
@@ -132,11 +135,12 @@ def all_experts_fit(free, drafter, kv, experts=EXPERTS_GIB):
     return pool_gib(free, SMALL_CONTEXT, FULL_CHUNK, drafter, True, kv)[0] >= experts
 
 
-def small_card(free, context, drafter, vision, kv, need_pool=True, host=None):
+def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None):
     """(vLLM arguments, environment, plan) of the 16 GB profile; stops with the reason when it cannot run here.
     `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's."""
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
-    pool, cache = pool_gib(free, context, SMALL_CHUNK, drafter, vision, kv)
+    chunk = chunk or SMALL_CHUNK
+    pool, cache = pool_gib(free, context, chunk, drafter, vision, kv)
     points = HIT[bool(drafter)]  # shortcut: the hit rates were replayed with the model's own drafter; replay with DFlash2 before the 16 GB build ships it
     hit = next((f'{a[1] + (b[1] - a[1]) * (pool - a[0]) / (b[0] - a[0]):.2f}' for a, b in zip(points, points[1:])
                 if a[0] <= pool <= b[0]), f'{points[-1][1]:.2f} or more' if pool > points[-1][0] else f'under {points[0][1]:.2f}')
@@ -165,7 +169,7 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None):
     if whole:
         note += (f'; {whole} expert layer{"s" if whole > 1 else ""} kept whole on the card, so {pinned:.2f} GiB of host copies fit this host '
                  '(a little slower; more host memory or GTT pins them all)')
-    args = ['--max-model-len', str(context), '--max-num-seqs', '1', '--max-num-batched-tokens', str(SMALL_CHUNK),
+    args = ['--max-model-len', str(context), '--max-num-seqs', '1', '--max-num-batched-tokens', str(chunk),
             '--kv-cache-memory-bytes', str(int(cache * 2 ** 30))]
     if not vision:
         args += ['--limit-mm-per-prompt', json.dumps({'image': 0})]
@@ -366,6 +370,9 @@ def main():
     parser.add_argument('--plan-host', metavar='MEM_GIB,GTT_GIB', default=None,
                         help='with --dry-run FREE_GIB: plan for a host with this much MemAvailable and GTT room '
                              '(a 32 GB host: about 26,15.5)')
+    parser.add_argument('--prefill-chunk', type=int, choices=(256, 512, 1024), default=None,
+                        help=f'cards that cannot hold every expert: prompt tokens per forward (default {SMALL_CHUNK}); '
+                             '1024 reads long prompts faster and leaves about 0.95 GiB fewer experts on the card, 256 the reverse')
     parser.add_argument('--vision', action='store_true',
                         help='16 GB cards: load the vision tower (off there by default; 0.59 GiB less for experts)')
     parser.add_argument('--int8-attention', action='store_true',
@@ -446,7 +453,7 @@ def main():
             raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
-                                      need_pool=args.dry_run is None, host=host)
+                                      need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk)
         print(json.dumps({'card_profile': note}), flush=True)
         for name, value in env.items():
             os.environ.setdefault(name, value)  # `docker run -e` wins
