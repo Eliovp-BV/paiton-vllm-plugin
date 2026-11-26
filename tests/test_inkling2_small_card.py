@@ -54,7 +54,7 @@ class Inkling2SmallCard(unittest.TestCase):
             self.assertAlmostEqual(server.card_free_gib(dri), 15.6, places=2)
 
     def test_without_the_pool_it_stops_with_the_plan(self):
-        with self.assertRaises(SystemExit) as stop:
+        with self.assertRaises(SystemExit) as stop, mock.patch.object(server, 'EXPERT_POOL', False):
             server.small_card(15.9, 32768, True, False, 'bf16')
         self.assertIn('16 GB profile', str(stop.exception))
         self.assertIn('not released yet', str(stop.exception))

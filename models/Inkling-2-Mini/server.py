@@ -92,7 +92,7 @@ PIN_MARGIN_GIB = 0.5     # GTT the runtime takes itself (G2: 0.11 GiB over the p
 # the native pool, compiler native/inkling2_pool ABI 2, two pool groups by expert format, 20 % of the bytes MXFP8).
 HIT = {True: ((5.98, 0.888), (8.26, 0.952), (9.39, 0.970)), False: ((7.29, 0.948), (9.29, 0.975), (10.29, 0.983))}
 MEMINFO = Path('/proc/meminfo')
-EXPERT_POOL = False  # shortcut: this image has no expert pool yet (16 GB plan K1 to K3, N3); True once it ships
+EXPERT_POOL = True  # the image serves the expert pool (16 GB build); False makes the pool path stop with its plan
 
 
 def amd_cards():
