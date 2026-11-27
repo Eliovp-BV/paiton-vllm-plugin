@@ -382,13 +382,14 @@ class Inkling2Launcher(unittest.TestCase):
             self.assertIn('8.90 GiB of experts', next(line['w3x'] for line in lines if 'w3x' in line))
             self.assertEqual(next(line['fast_profile'] for line in lines if 'fast_profile' in line),
                              {**server.FAST, 'PAITON_INK2_W3X': root})
-            # all 3-bit: 5.69 GiB less of experts, so a card with 15.9 GiB free holds them all (no 16 GB profile)
-            argv, lines = self.started('--w3x', root, '--dry-run', '15.9')
+            # all 3-bit: 5.69 GiB less of experts, so a card with 16.5 GiB free holds them all (no 16 GB profile)
+            argv, lines = self.started('--w3x', root, '--dry-run', '16.5')
             self.assertFalse([line for line in lines if 'card_profile' in line])
             self.assertEqual(argv[argv.index('--max-num-seqs') + 1], '4')
-            with self.assertRaises(SystemExit) as stop:  # below that the expert pool would be needed: not built for 3 bits
-                self.started('--w3x', root, '--dry-run', '13.0')
-            self.assertIn('3-bit experts need 14.3 GiB', str(stop.exception))
+            for free in ('15.7', '13.0'):  # a 16 GB card and less: the expert pool would be needed, not built for 3 bits
+                with self.assertRaises(SystemExit) as stop:
+                    self.started('--w3x', root, '--dry-run', free)
+                self.assertIn('3-bit experts need 15.9 GiB', str(stop.exception))
             (Path(root) / 'manifest.json').write_text('{}')
             w3x._layers.cache_clear()
             with self.assertRaises(SystemExit) as stop:
