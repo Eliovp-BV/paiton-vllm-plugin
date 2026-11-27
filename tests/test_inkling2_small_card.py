@@ -106,7 +106,7 @@ class Inkling2SmallCard(unittest.TestCase):
         lines = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertIn('16 GB profile: 15.9 GiB free VRAM', lines[0]['card_profile'])
         argv = lines[1]['command']
-        self.assertEqual(argv[len(argv) - argv[::-1].index('--max-model-len')], '32768')  # the profile's, last wins
+        self.assertEqual(argv[len(argv) - argv[::-1].index('--max-model-len')], '65536')  # the profile's, last wins
         self.assertEqual(lines[2]['environment']['PAITON_INK2_HOST_EMBED'], '1')
 
     def test_refuses_a_host_that_cannot_pin_the_copies(self):

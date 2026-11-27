@@ -75,7 +75,10 @@ DFLASH2_SO = 'PAITON_INK2_DFLASH2_SO'  # the image's DFlash2 drafter library
 # The profile is chosen from the free VRAM, never a card name: when every expert fits beside a 32K cache in the 32 GB
 # path's own setting (vision on, 512 prompt tokens per forward; about 21.5 GiB free with format 4), the experts all stay
 # on the card; with less, the pool path (about 20 GiB free and under: 16 GB cards, cards shared with a desktop).
-SMALL_CONTEXT = 32768    # its default context; --max-model-len 65536 for 64K (a smaller expert pool, more misses)
+FIT_CONTEXT = 32768      # the switch: every expert beside a cache of this many tokens
+# The pool path's default context. Served on an R9700 held to 15.9 GiB (27 Nov 2026, format 4, mirrored): 64K gives
+# generation -3.0 % and first token at 32,120 tokens +3.8 % against 32K; --max-model-len 32768 for the larger pool.
+SMALL_CONTEXT = 65536
 # Prompt tokens per forward on the pool path; each 256 more cost 0.47 GiB of window cache, taken from the pool. Served on
 # c16 at 15.9 GiB (26 Nov, bf16, mirrored): first token at 32,120 tokens 41.7 / 26.0 / 18.3 s at 256 / 512 / 1,024,
 # decode after it 88.4 / 84.9 / 76.4 tok/s, same text. --prefill-chunk picks another.
@@ -132,7 +135,7 @@ def pool_gib(free, context, chunk, drafter, vision, kv):
 
 def all_experts_fit(free, drafter, kv, experts=EXPERTS_GIB):
     """True when the 32 GB path fits: every expert (`experts` GiB) beside a 32K cache, vision on, FULL_CHUNK tokens per forward."""
-    return pool_gib(free, SMALL_CONTEXT, FULL_CHUNK, drafter, True, kv)[0] >= experts
+    return pool_gib(free, FIT_CONTEXT, FULL_CHUNK, drafter, True, kv)[0] >= experts
 
 
 def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None):
@@ -363,7 +366,7 @@ def main():
     parser.add_argument('--api-key', default=None,
                         help='opt-in: require this key on /v1 requests (passed to vLLM as VLLM_API_KEY, never printed)')
     parser.add_argument('--max-model-len', type=int, default=None,
-                        help='context in tokens (default: what the cache holds on a 32 GB card, 32,768 on a 16 GB card)')
+                        help='context in tokens (default: what the cache holds on a 32 GB card, 65,536 on a 16 GB card)')
     parser.add_argument('--dry-run', nargs='?', type=float, const=-1.0, default=None, metavar='FREE_GIB',
                         help='print the plan, the environment and the vLLM command without downloading or serving; '
                              'FREE_GIB plans for a card with that much free VRAM (15.9 for a 16 GB card)')
@@ -449,7 +452,7 @@ def main():
             if on:
                 raise SystemExit(f'{flag} is for 32 GB cards; this card has {free:.1f} GiB free VRAM')
         if experts < EXPERTS_GIB:
-            need = free + experts - pool_gib(free, SMALL_CONTEXT, FULL_CHUNK, drafter, True, kv)[0]
+            need = free + experts - pool_gib(free, FIT_CONTEXT, FULL_CHUNK, drafter, True, kv)[0]
             raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
