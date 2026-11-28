@@ -21,6 +21,10 @@ ENABLED = os.environ.get("PAITON_INK2_DRAFT_POLICY") == "1"
 T0_MS = float(os.environ.get("PAITON_INK2_DRAFT_T0_MS", "18"))  # step cost without rows (1 request, 26 Nov data)
 ROW_MS = float(os.environ.get("PAITON_INK2_DRAFT_ROW_MS", "1.15"))  # per verified row: 4 vs 5 drafts = +4.6-4.8 % steps/s
 REQ_MS = float(os.environ.get("PAITON_INK2_DRAFT_REQ_MS", "0"))  # extra step cost per running request (to measure)
+# PAITON_INK2_DRAFT_POLICY_MAX=<n>: the policy chooses only while at most n requests decode; with more, every request
+# gets REST drafts (today's table: 4 from two requests on). 0 = no limit.
+MAX_REQS = int(os.environ.get("PAITON_INK2_DRAFT_POLICY_MAX", "0"))
+REST = int(os.environ.get("PAITON_INK2_DRAFT_POLICY_REST", "4"))
 DECAY = 0.92  # per step: about 12 steps of memory
 PRIOR_TRIALS = 4.0
 
@@ -111,11 +115,13 @@ def install() -> None:
             policy = self._paiton_policy = Policy(self.num_spec_tokens)
             # print, not the logger: the plugin's module loggers are below vLLM's level (lesson 23: an opt-in says it armed)
             print(f"[paiton.draft_policy] armed: kmax {self.num_spec_tokens}, T0 {policy.t0:.2f} ms, row "
-                  f"{policy.row:.2f} ms, request {policy.req:.2f} ms", flush=True)
+                  f"{policy.row:.2f} ms, request {policy.req:.2f} ms, policy up to {MAX_REQS or 'any'} requests "
+                  f"(else {REST} drafts)", flush=True)
         if policy is not None:
             reqs = [r for r in self.running if r.spec_token_ids and not r.is_prefill_chunk]
             if reqs:
-                ks = policy.lengths([r.request_id for r in reqs])
+                ks = (policy.lengths([r.request_id for r in reqs]) if not MAX_REQS or len(reqs) <= MAX_REQS
+                      else [min(REST, policy.kmax)] * len(reqs))
                 for r, k in zip(reqs, ks):
                     if len(r.spec_token_ids) > k:
                         r.spec_token_ids = r.spec_token_ids[:k]
