@@ -31,6 +31,7 @@ class Policy:
         self.stats: dict[str, list[float]] = {}  # request id -> [accepted, reached] (decayed counts)
         self.prior = 0.7  # running mean over all requests, the start of a new request
         self.steps = 0
+        self.hist: dict[int, int] = {}  # draft count -> request steps (for the log)
 
     def observe(self, req_id: str, offered: int, accepted: int) -> None:
         if offered <= 0:
@@ -89,12 +90,10 @@ _self_check()
 def install() -> None:
     if not ENABLED:
         return
-    from vllm.logger import init_logger
     from vllm.v1.core.sched.scheduler import Scheduler
 
     if getattr(Scheduler, "_paiton_draft_policy", False):
         return
-    log = init_logger(__name__)
     schedule, stats = Scheduler.schedule, Scheduler.make_spec_decoding_stats
 
     def make_spec_decoding_stats(self, spec_decoding_stats, num_draft_tokens, num_accepted_tokens,
@@ -110,15 +109,21 @@ def install() -> None:
         policy = getattr(self, "_paiton_policy", None)
         if policy is None and self.num_spec_tokens:
             policy = self._paiton_policy = Policy(self.num_spec_tokens)
-            log.info("[paiton.draft_policy] armed: kmax %d, T0 %.2f ms, row %.2f ms, request %.2f ms",
-                     self.num_spec_tokens, policy.t0, policy.row, policy.req)
+            # print, not the logger: the plugin's module loggers are below vLLM's level (lesson 23: an opt-in says it armed)
+            print(f"[paiton.draft_policy] armed: kmax {self.num_spec_tokens}, T0 {policy.t0:.2f} ms, row "
+                  f"{policy.row:.2f} ms, request {policy.req:.2f} ms", flush=True)
         if policy is not None:
             reqs = [r for r in self.running if r.spec_token_ids and not r.is_prefill_chunk]
             if reqs:
-                for r, k in zip(reqs, policy.lengths([r.request_id for r in reqs])):
+                ks = policy.lengths([r.request_id for r in reqs])
+                for r, k in zip(reqs, ks):
                     if len(r.spec_token_ids) > k:
                         r.spec_token_ids = r.spec_token_ids[:k]
+                    policy.hist[k] = policy.hist.get(k, 0) + 1
             policy.steps += 1
+            if policy.steps % 2000 == 0:
+                print(f"[paiton.draft_policy] {policy.steps} steps: drafts per request step {dict(sorted(policy.hist.items()))}",
+                      flush=True)
             if policy.steps % 1000 == 0:
                 policy.forget({r.request_id for r in self.running})
         return schedule(self, *args, **kwargs)
