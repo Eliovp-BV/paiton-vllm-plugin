@@ -133,9 +133,10 @@ def pool_gib(free, context, chunk, drafter, vision, kv):
             - (VISION_GIB if vision else 0) - cache - rope), cache
 
 
-def all_experts_fit(free, drafter, kv, experts=EXPERTS_GIB):
-    """True when the 32 GB path fits: every expert (`experts` GiB) beside a 32K cache, vision on, FULL_CHUNK tokens per forward."""
-    return pool_gib(free, FIT_CONTEXT, FULL_CHUNK, drafter, True, kv)[0] >= experts
+def all_experts_fit(free, drafter, kv, experts=EXPERTS_GIB, chunk=FULL_CHUNK, cap_gib=0.0):
+    """True when the 32 GB path fits: every expert (`experts` GiB) beside a 32K cache, vision on, `chunk` tokens per
+    forward, `cap_gib` kept free by the allocator cap."""
+    return pool_gib(free - cap_gib, FIT_CONTEXT, chunk, drafter, True, kv)[0] >= experts
 
 
 def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None):
@@ -447,12 +448,16 @@ def main():
     free = None if args.download_only else args.dry_run if planned else card_free_gib()
     kv = args.kv_cache or os.environ.get('PAITON_INK2_KV', KV_CACHE)
     # the switch counts the real expert bytes: smaller 3-bit experts leave the same room for the rest
-    if free is not None and not all_experts_fit(free, drafter, kv, experts):  # before the download: a card that cannot serve stops here
+    # the 3-bit image starts with the fast set (2,048-token steps) under the allocator cap: its switch counts both
+    fit = dict(chunk=int(os.environ.get('PAITON_INK2_PREFILL_CHUNK', W3_FAST['PAITON_INK2_PREFILL_CHUNK'])),
+               cap_gib=int(os.environ.get('PAITON_VRAM_HEADROOM_MIB', VRAM_HEADROOM_MIB)) / 1024) if w3_image else {}
+    if free is not None and not all_experts_fit(free, drafter, kv, experts, **fit):  # before the download: a card that cannot serve stops here
         for flag, on in (('--fast', args.fast), ('--fp8-prefill', args.fp8_prefill)):
             if on:
                 raise SystemExit(f'{flag} is for 32 GB cards; this card has {free:.1f} GiB free VRAM')
         if experts < EXPERTS_GIB:
-            need = free + experts - pool_gib(free, FIT_CONTEXT, FULL_CHUNK, drafter, True, kv)[0]
+            room = pool_gib(free - fit.get('cap_gib', 0.0), FIT_CONTEXT, fit.get('chunk', FULL_CHUNK), drafter, True, kv)[0]
+            need = free + experts - room
             raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,

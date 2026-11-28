@@ -390,6 +390,13 @@ class Inkling2Launcher(unittest.TestCase):
                 with self.assertRaises(SystemExit) as stop:
                     self.started('--w3x', root, '--dry-run', free)
                 self.assertIn('3-bit experts need 15.9 GiB', str(stop.exception))
+            # the 3-bit image starts with the fast set under the 1 GiB cap: a headless 16 GB card stops too
+            for free in ('15.95', '19.0'):
+                with self.assertRaises(SystemExit) as stop:
+                    self.started('--w3x', root, '--dry-run', free, PAITON_INK2_IMAGE='w3')
+                self.assertIn('3-bit experts need 19.8 GiB', str(stop.exception))
+            argv, lines = self.started('--w3x', root, '--dry-run', '20.0', PAITON_INK2_IMAGE='w3')
+            self.assertEqual(argv[argv.index('--max-num-batched-tokens') + 1], '2048')
             (Path(root) / 'manifest.json').write_text('{}')
             w3x._layers.cache_clear()
             with self.assertRaises(SystemExit) as stop:
