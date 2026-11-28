@@ -288,14 +288,14 @@ class _Lookup:
     def __init__(self, spec: "Inkling2DFlash2Speculator", req_states, device: torch.device):
         assert req_states is not None, "PAITON_INK2_LOOKUP needs the runner's request states"
         self.lib = ctypes.CDLL(LOOKUP_SO)
-        if self.lib.PaitonInkling2LookupAbiVersion() != 1:
-            raise ValueError(f"{LOOKUP_SO}: lookup library ABI {self.lib.PaitonInkling2LookupAbiVersion()}, need 1")
+        if self.lib.PaitonInkling2LookupAbiVersion() != 2:
+            raise ValueError(f"{LOOKUP_SO}: lookup library ABI {self.lib.PaitonInkling2LookupAbiVersion()}, need 2")
         n = spec.max_num_reqs
         self.spec, self.req_states, self.device = spec, req_states, device
+        assert req_states.all_token_ids.gpu.dtype == torch.int32 and req_states.total_len.gpu.dtype == torch.int32
         self.table = torch.zeros(n << LOOKUP_BITS, dtype=torch.int32, device=device)
         self.state = torch.zeros(n * self.lib.PaitonInkling2LookupStateBytes(), dtype=torch.uint8, device=device)
         self.fresh: list[int] = list(range(n))
-        self.fresh_dev = torch.zeros(n, dtype=torch.int32, device=device)
         add = req_states.add_request
 
         def add_request(req_id, *a, **k):  # a state given to a new (or resumed) request starts empty
@@ -304,6 +304,14 @@ class _Lookup:
         req_states.add_request = add_request
         self.steps = spec.num_speculative_steps
         self.calls, self.host_s = 0, 0.0
+        # The fields that never change are set once; a step sets the five pointers that can.
+        self.call = _LookupCall(table=self.table.data_ptr(), table_bits=LOOKUP_BITS, state=self.state.data_ptr(),
+                                steps=self.steps, key=LOOKUP_KEY, max_insert=1 << 17)
+        if spec._sample is not None:
+            sample_state, _, _, _, logits, cached = spec._sample
+            self.call.sample_state, self.call.draft_logits, self.call.cached_ids = (
+                sample_state.data_ptr(), logits.data_ptr(), cached.data_ptr())
+            self.call.stride_state, self.call.stride_step = logits.stride(0), logits.stride(1)
         print(f"[paiton.lookup] armed: key {LOOKUP_KEY}, table 2^{LOOKUP_BITS} per state, {n} states, {LOOKUP_SO}",
               flush=True)
 
@@ -312,39 +320,27 @@ class _Lookup:
 
     def step(self, input_batch: InputBatch, num_sampled: torch.Tensor, drafts: torch.Tensor) -> None:
         t0 = time.perf_counter()
-        self._step(input_batch, num_sampled, drafts)
-        self.host_s += time.perf_counter() - t0
-
-    def _step(self, input_batch: InputBatch, num_sampled: torch.Tensor, drafts: torch.Tensor) -> None:
-        if self.fresh:
+        if self.fresh:  # a state given to a new request starts empty; the list travels in the kernel arguments
             states = sorted(set(self.fresh))
             self.fresh.clear()
-            self.fresh_dev[: len(states)].copy_(torch.tensor(states, dtype=torch.int32), non_blocking=False)
             rc = self.lib.PaitonInkling2LookupReset(ctypes.c_void_p(self.state.data_ptr()),
                                                      ctypes.c_void_p(self.table.data_ptr()), LOOKUP_BITS,
-                                                     ctypes.c_void_p(self.fresh_dev.data_ptr()), len(states),
+                                                     (ctypes.c_int32 * len(states))(*states), len(states),
                                                      self.steps, ctypes.c_void_p(self._stream()))
             assert rc == 0, f"PaitonInkling2LookupReset {rc}"
-        rs, spec = self.req_states, self.spec
-        tokens, total = rs.all_token_ids.gpu, rs.total_len.gpu
-        idx = input_batch.idx_mapping
-        assert tokens.dtype == torch.int32 and total.dtype == torch.int32 and idx.dtype == torch.int64
-        assert drafts.dtype == torch.int64 and drafts.is_contiguous() and drafts.shape[1] == self.steps
+        rs, call = self.req_states, self.call
+        tokens, total, idx = rs.all_token_ids.gpu, rs.total_len.gpu, input_batch.idx_mapping
+        assert idx.dtype == torch.int64 and drafts.dtype == torch.int64 and drafts.shape[1] == self.steps
         ns = num_sampled if num_sampled.dtype == torch.int32 else num_sampled.to(torch.int32)
-        call = _LookupCall(tokens=tokens.data_ptr(), tokens_stride=tokens.stride(0), total_len=total.data_ptr(),
-                           idx_mapping=idx.data_ptr(), num_sampled=ns.data_ptr(), requests=input_batch.num_reqs,
-                           table=self.table.data_ptr(), table_bits=LOOKUP_BITS, state=self.state.data_ptr(),
-                           drafts=drafts.data_ptr(), steps=self.steps, key=LOOKUP_KEY, max_insert=1 << 17)
-        if spec._sample is not None:
-            sample_state, _, _, _, logits, cached = spec._sample
-            call.sample_state, call.draft_logits, call.cached_ids = (sample_state.data_ptr(), logits.data_ptr(),
-                                                                     cached.data_ptr())
-            call.stride_state, call.stride_step = logits.stride(0), logits.stride(1)
+        call.tokens, call.tokens_stride, call.total_len = tokens.data_ptr(), tokens.stride(0), total.data_ptr()
+        call.idx_mapping, call.num_sampled, call.requests = idx.data_ptr(), ns.data_ptr(), input_batch.num_reqs
+        call.drafts = drafts.data_ptr()
         rc = self.lib.PaitonInkling2LookupStep(ctypes.byref(call), ctypes.c_void_p(self._stream()))
         assert rc == 0, f"PaitonInkling2LookupStep {rc}"
+        self.host_s += time.perf_counter() - t0  # the log below synchronizes; it is not counted
         self.calls += 1
         if LOOKUP_LOG and self.calls % 500 == 0:  # lookup and DFlash2 steps per state (synchronizes: tests only)
-            words = self.state.view(torch.int32).view(spec.max_num_reqs, -1).cpu()
+            words = self.state.view(torch.int32).view(self.spec.max_num_reqs, -1).cpu()
             print(f"[paiton.lookup] calls {self.calls}: host {1e6 * self.host_s / self.calls:.1f} us per call; "
                   f"lookup/DFlash2 steps per state {[(int(w[-2]), int(w[-1])) for w in words]}", flush=True)
 

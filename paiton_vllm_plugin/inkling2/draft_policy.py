@@ -20,12 +20,15 @@ import os
 ENABLED = os.environ.get("PAITON_INK2_DRAFT_POLICY") == "1"
 # Step cost without rows at 1 request, and per further request: from the 28 Nov mirror's step rates on the v1.2.0 default
 # (1 request, 6 rows: 26.9 ms; 4 requests, 20 rows: 70 ms; with ROW_MS 1.15).
-T0_MS = float(os.environ.get("PAITON_INK2_DRAFT_T0_MS", "20"))
+# T0 18 is the one-request cost the first mirror ran with (T 1.0 +6.4 %); 20 gave +4.3 % there (second mirror).
+T0_MS = float(os.environ.get("PAITON_INK2_DRAFT_T0_MS", "18"))
 ROW_MS = float(os.environ.get("PAITON_INK2_DRAFT_ROW_MS", "1.15"))  # per verified row: 4 vs 5 drafts = +4.6-4.8 % steps/s
 REQ_MS = float(os.environ.get("PAITON_INK2_DRAFT_REQ_MS", "9"))
 # PAITON_INK2_DRAFT_POLICY_MAX=<n>: the policy chooses only while at most n requests decode; with more, every request
 # gets REST drafts (today's table: 4 from two requests on). 0 = no limit.
-MAX_REQS = int(os.environ.get("PAITON_INK2_DRAFT_POLICY_MAX", "0"))
+# Default 1 (28 Nov mirrors): with the policy at 4 requests, T 1.0 came out 0.3 % under the old arms (264.8 / 265.0 against
+# 265.5 / 265.8 tok/s), so above one request today's table counts stay.
+MAX_REQS = int(os.environ.get("PAITON_INK2_DRAFT_POLICY_MAX", "1"))
 REST = int(os.environ.get("PAITON_INK2_DRAFT_POLICY_REST", "4"))
 DECAY = 0.92  # per step: about 12 steps of memory
 PRIOR_TRIALS = 4.0
