@@ -29,9 +29,55 @@ from vllm.v1.attention.backend import (
     AttentionMetadataBuilder,
     CommonAttentionMetadata,
 )
+from vllm.v1.core.single_type_kv_cache_manager import SlidingWindowManager
 from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheSpec, SlidingWindowSpec
+from vllm.v1.kv_cache_spec_registry import KVCacheSpecRegistry
 
 from . import native_ops
+
+
+@dataclass(frozen=True, kw_only=True)
+class ConvStateSpec(SlidingWindowSpec):
+    """The conv-state cache. A type of its own, so that vLLM gives it ConvStateManager."""
+
+
+class ConvStateManager(SlidingWindowManager):
+    """vLLM's sliding-window manager with one more rule: a request waits one step when its cache hit ends on a
+    block hashed in the current step.
+
+    vLLM hashes a block when it is allocated, so a request scheduled later in the same step can hit it. short_conv
+    (native/inkling2_ops) stores and reads the state in one launch: that request would read its 3 taps before or
+    after they are stored. vLLM's Mamba manager has this rule; its sliding-window manager has none. Copies of one
+    prompt that ran together gave different replies from run to run (28 Nov 2026).
+    """
+
+    def __init__(self, kv_cache_spec: SlidingWindowSpec, **kwargs) -> None:
+        super().__init__(kv_cache_spec, **kwargs)
+        self._hashed_this_step: set = set()  # hashes of the blocks this step's forward fills
+
+    def _waits(self, new_computed_blocks) -> bool:
+        return bool(new_computed_blocks) and new_computed_blocks[-1].block_hash in self._hashed_this_step
+
+    def get_num_blocks_to_allocate(self, request_id, num_tokens, new_computed_blocks, *args, **kwargs) -> int:
+        if self._waits(new_computed_blocks):
+            return self.block_pool.num_gpu_blocks + 1  # more than there is: the scheduler tries again next step
+        return super().get_num_blocks_to_allocate(request_id, num_tokens, new_computed_blocks, *args, **kwargs)
+
+    def cache_blocks(self, request, num_tokens, *args, **kwargs) -> None:
+        start = self.num_cached_block.get(request.request_id, 0)
+        super().cache_blocks(request, num_tokens, *args, **kwargs)
+        row = self.req_to_blocks.get(request.request_id, ())
+        self._hashed_this_step.update(
+            b.block_hash for b in row[start:self.num_cached_block.get(request.request_id, 0)] if b.block_hash is not None)
+
+    def new_step_starts(self) -> None:
+        self._hashed_this_step.clear()
+
+
+# The built-in specs first: the registry fills itself only while it is empty. At import, so a process that only
+# receives the spec has the manager too.
+KVCacheSpecRegistry._ensure_registered()
+KVCacheSpecRegistry.register(ConvStateSpec, ConvStateManager)
 
 
 @dataclass
@@ -165,7 +211,7 @@ class InklingConvState(nn.Module, AttentionLayerBase):
         return NativeSconvBackend
 
     def get_kv_cache_spec(self, vllm_config: VllmConfig) -> KVCacheSpec:
-        return SlidingWindowSpec(
+        return ConvStateSpec(
             block_size=self.block_size,
             num_kv_heads=self.num_kv_heads,
             head_size=self.head_size,
