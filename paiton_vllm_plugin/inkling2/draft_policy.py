@@ -6,7 +6,7 @@ can only come from history. That keeps the output exact: the length is fixed bef
 check is the standard one for any length.
 
 Model: a request accepts each further draft with one chance `a` (the per-position rates we measured are flat, 0.70 to
-0.80), estimated from the positions it reached in recent steps. A step costs T0 + REQ_MS per request + ROW_MS per row. Drafts of all running
+0.80), estimated from the positions it reached in recent steps. A step costs T0 + REQ_MS per further request + ROW_MS per row. Drafts of all running
 requests are added in falling a^i order while one more row brings more tokens per ms than the step has. At one request
 that is 4 drafts at a = 0.6, 5 at 0.7 (today's default) and 7 at 0.8.
 
@@ -18,9 +18,11 @@ import heapq
 import os
 
 ENABLED = os.environ.get("PAITON_INK2_DRAFT_POLICY") == "1"
-T0_MS = float(os.environ.get("PAITON_INK2_DRAFT_T0_MS", "18"))  # step cost without rows (1 request, 26 Nov data)
+# Step cost without rows at 1 request, and per further request: from the 28 Nov mirror's step rates on the v1.2.0 default
+# (1 request, 6 rows: 26.9 ms; 4 requests, 20 rows: 70 ms; with ROW_MS 1.15).
+T0_MS = float(os.environ.get("PAITON_INK2_DRAFT_T0_MS", "20"))
 ROW_MS = float(os.environ.get("PAITON_INK2_DRAFT_ROW_MS", "1.15"))  # per verified row: 4 vs 5 drafts = +4.6-4.8 % steps/s
-REQ_MS = float(os.environ.get("PAITON_INK2_DRAFT_REQ_MS", "0"))  # extra step cost per running request (to measure)
+REQ_MS = float(os.environ.get("PAITON_INK2_DRAFT_REQ_MS", "9"))
 # PAITON_INK2_DRAFT_POLICY_MAX=<n>: the policy chooses only while at most n requests decode; with more, every request
 # gets REST drafts (today's table: 4 from two requests on). 0 = no limit.
 MAX_REQS = int(os.environ.get("PAITON_INK2_DRAFT_POLICY_MAX", "0"))
@@ -55,7 +57,7 @@ class Policy:
         a = [self.chance(r) for r in req_ids]
         k = [1] * len(a)
         tokens = sum(1 + x for x in a)
-        ms = self.t0 + (self.req + self.row * 2) * len(a)
+        ms = self.t0 + self.req * (len(a) - 1) + self.row * 2 * len(a)
         heap = [(-x * x, j) for j, x in enumerate(a) if self.kmax > 1]
         heapq.heapify(heap)
         while heap:
@@ -82,7 +84,7 @@ def _self_check() -> None:
         p.prior = a
         assert p.lengths(["x"]) == [want], (a, p.lengths(["x"]))
     p.prior = 0.7
-    assert p.lengths(["a", "b", "c", "d"]) == [3, 3, 3, 3]
+    assert p.lengths(["a", "b", "c", "d"]) == [4, 4, 4, 4]  # the table's count at 4 requests
     p.observe("y", 5, 5)
     p.observe("y", 5, 5)
     assert p.chance("y") > 0.7 and p.chance("z") == p.chance("never seen")
