@@ -6,6 +6,7 @@ vLLM 0.32's DSpark base does the rest: the block layout (anchor plus seven masks
 Chosen by `drafter.install()` for `--speculative-config '{"method": "dspark", "num_speculative_tokens": 7}'`.
 """
 
+import ctypes
 import json
 import os
 import time
@@ -110,7 +111,7 @@ def _time_runner(max_rows: int, parts: bool) -> None:
 class Inkling2DSparkSpeculator(DSparkSpeculator):
     _speculator_name = "Inkling2 DSpark"
 
-    def __init__(self, vllm_config: VllmConfig, device: torch.device):
+    def __init__(self, vllm_config: VllmConfig, device: torch.device, req_states=None):
         super().__init__(vllm_config, device)
         config = self.draft_model_config.hf_config
         assert not self.sample_from_anchor
@@ -121,6 +122,7 @@ class Inkling2DSparkSpeculator(DSparkSpeculator):
         # Target features of every row, as the target hands them over (combine_hidden_states is the identity).
         self.hidden_states = torch.zeros(
             self.max_num_tokens, len(config.target_layer_ids) * config.hidden_size, dtype=self.dtype, device=device)
+        self._lookup = _Lookup(self, req_states, device) if LOOKUP else None
         self.f_rnn = torch.zeros(self.max_num_reqs, config.hidden_size, dtype=self.dtype, device=device)
         # PAITON_INK2_DRAFT_CONF=<file.json>: per verified block, the draft probabilities of its 7 tokens and how
         # many the target accepted (an experiment: it reads back from the card every step).
@@ -202,7 +204,7 @@ class Inkling2DFlash2Speculator(DSparkSpeculator):
 
     _speculator_name = "Inkling2 DFlash2"
 
-    def __init__(self, vllm_config: VllmConfig, device: torch.device):
+    def __init__(self, vllm_config: VllmConfig, device: torch.device, req_states=None):
         super().__init__(vllm_config, device)
         config = self.draft_model_config.hf_config
         assert not self.sample_from_anchor
@@ -217,6 +219,7 @@ class Inkling2DFlash2Speculator(DSparkSpeculator):
         # Target features of every row, as the target hands them over (combine_hidden_states is the identity).
         self.hidden_states = torch.zeros(
             self.max_num_tokens, len(config.target_layer_ids) * config.hidden_size, dtype=self.dtype, device=device)
+        self._lookup = _Lookup(self, req_states, device) if LOOKUP else None
 
     def draft_logits_spec(self, vllm_config: VllmConfig) -> tuple[torch.dtype, float]:
         return torch.float32, -float("inf")  # the library writes 16 scores per row, as vLLM's own DFlash2 path
@@ -252,3 +255,98 @@ class Inkling2DFlash2Speculator(DSparkSpeculator):
         self.draft_tokens[:num_reqs] = self.model.draft(
             self.input_buffers.input_ids[:tokens], self.input_buffers.positions[:tokens], num_reqs, attn_metadata,
             self._sample)
+
+    def propose(self, input_batch: InputBatch, *args, **kwargs) -> torch.Tensor:
+        drafts = super().propose(input_batch, *args, **kwargs)
+        if self._lookup is not None and not kwargs.get("dummy_run") and not kwargs.get("is_profile"):
+            self._lookup.step(input_batch, args[5] if len(args) > 5 else kwargs["num_sampled"], drafts)
+        return drafts
+
+
+# PAITON_INK2_LOOKUP=1 (opt-in, DFlash2 draft only): prompt-lookup drafts from the native library
+# `inkling2_lookup` (PAITON_INK2_LOOKUP_SO). After each DFlash2 draft step it looks up the last 6 tokens of every
+# request in a per-request table of its earlier 6-token runs and, when the request keeps more from such copies than
+# from DFlash2, puts the tokens that followed the match in place of the drafts (q = 1 for a sampled request: exact).
+LOOKUP = os.environ.get("PAITON_INK2_LOOKUP") == "1"
+LOOKUP_SO = os.environ.get("PAITON_INK2_LOOKUP_SO", "/opt/paiton/inkling2/lib/inkling2_lookup_gfx1201.so")
+LOOKUP_KEY, LOOKUP_BITS = 6, 21  # 2^21 entries (8 MiB) per request state
+
+
+class _LookupCall(ctypes.Structure):  # PaitonInkling2LookupCall
+    _P = ctypes.c_void_p
+    _fields_ = [("tokens", _P), ("tokens_stride", ctypes.c_int64), ("total_len", _P), ("idx_mapping", _P),
+                ("num_sampled", _P), ("requests", ctypes.c_int32), ("table", _P), ("table_bits", ctypes.c_int32),
+                ("state", _P), ("drafts", _P), ("steps", ctypes.c_int32), ("sample_state", _P),
+                ("draft_logits", _P), ("stride_state", ctypes.c_int64), ("stride_step", ctypes.c_int64),
+                ("cached_ids", _P), ("key", ctypes.c_int32), ("max_insert", ctypes.c_int32)]
+
+
+assert ctypes.sizeof(_LookupCall) == 136  # the library's static_assert
+
+
+class _Lookup:
+    def __init__(self, spec: "Inkling2DFlash2Speculator", req_states, device: torch.device):
+        assert req_states is not None, "PAITON_INK2_LOOKUP needs the runner's request states"
+        self.lib = ctypes.CDLL(LOOKUP_SO)
+        if self.lib.PaitonInkling2LookupAbiVersion() != 1:
+            raise ValueError(f"{LOOKUP_SO}: lookup library ABI {self.lib.PaitonInkling2LookupAbiVersion()}, need 1")
+        n = spec.max_num_reqs
+        self.spec, self.req_states, self.device = spec, req_states, device
+        self.table = torch.zeros(n << LOOKUP_BITS, dtype=torch.int32, device=device)
+        self.state = torch.zeros(n * self.lib.PaitonInkling2LookupStateBytes(), dtype=torch.uint8, device=device)
+        self.fresh: list[int] = list(range(n))
+        self.fresh_dev = torch.zeros(n, dtype=torch.int32, device=device)
+        add = req_states.add_request
+
+        def add_request(req_id, *a, **k):  # a state given to a new (or resumed) request starts empty
+            add(req_id, *a, **k)
+            self.fresh.append(req_states.req_id_to_index[req_id])
+        req_states.add_request = add_request
+        self.steps = spec.num_speculative_steps
+        self.calls, self.host_s = 0, 0.0
+        print(f"[paiton.lookup] armed: key {LOOKUP_KEY}, table 2^{LOOKUP_BITS} per state, {n} states, {LOOKUP_SO}",
+              flush=True)
+
+    def _stream(self):
+        return torch.cuda.current_stream(self.device).cuda_stream
+
+    def step(self, input_batch: InputBatch, num_sampled: torch.Tensor, drafts: torch.Tensor) -> None:
+        t0 = time.perf_counter()
+        self._step(input_batch, num_sampled, drafts)
+        self.host_s += time.perf_counter() - t0
+
+    def _step(self, input_batch: InputBatch, num_sampled: torch.Tensor, drafts: torch.Tensor) -> None:
+        if self.fresh:
+            states = sorted(set(self.fresh))
+            self.fresh.clear()
+            self.fresh_dev[: len(states)].copy_(torch.tensor(states, dtype=torch.int32), non_blocking=False)
+            rc = self.lib.PaitonInkling2LookupReset(ctypes.c_void_p(self.state.data_ptr()),
+                                                     ctypes.c_void_p(self.table.data_ptr()), LOOKUP_BITS,
+                                                     ctypes.c_void_p(self.fresh_dev.data_ptr()), len(states),
+                                                     self.steps, ctypes.c_void_p(self._stream()))
+            assert rc == 0, f"PaitonInkling2LookupReset {rc}"
+        rs, spec = self.req_states, self.spec
+        tokens, total = rs.all_token_ids.gpu, rs.total_len.gpu
+        idx = input_batch.idx_mapping
+        assert tokens.dtype == torch.int32 and total.dtype == torch.int32 and idx.dtype == torch.int64
+        assert drafts.dtype == torch.int64 and drafts.is_contiguous() and drafts.shape[1] == self.steps
+        ns = num_sampled if num_sampled.dtype == torch.int32 else num_sampled.to(torch.int32)
+        call = _LookupCall(tokens=tokens.data_ptr(), tokens_stride=tokens.stride(0), total_len=total.data_ptr(),
+                           idx_mapping=idx.data_ptr(), num_sampled=ns.data_ptr(), requests=input_batch.num_reqs,
+                           table=self.table.data_ptr(), table_bits=LOOKUP_BITS, state=self.state.data_ptr(),
+                           drafts=drafts.data_ptr(), steps=self.steps, key=LOOKUP_KEY, max_insert=1 << 17)
+        if spec._sample is not None:
+            sample_state, _, _, _, logits, cached = spec._sample
+            call.sample_state, call.draft_logits, call.cached_ids = (sample_state.data_ptr(), logits.data_ptr(),
+                                                                     cached.data_ptr())
+            call.stride_state, call.stride_step = logits.stride(0), logits.stride(1)
+        rc = self.lib.PaitonInkling2LookupStep(ctypes.byref(call), ctypes.c_void_p(self._stream()))
+        assert rc == 0, f"PaitonInkling2LookupStep {rc}"
+        self.calls += 1
+        if LOOKUP_LOG and self.calls % 500 == 0:  # lookup and DFlash2 steps per state (synchronizes: tests only)
+            words = self.state.view(torch.int32).view(spec.max_num_reqs, -1).cpu()
+            print(f"[paiton.lookup] calls {self.calls}: host {1e6 * self.host_s / self.calls:.1f} us per call; "
+                  f"lookup/DFlash2 steps per state {[(int(w[-2]), int(w[-1])) for w in words]}", flush=True)
+
+
+LOOKUP_LOG = os.environ.get("PAITON_INK2_LOOKUP_LOG") == "1"

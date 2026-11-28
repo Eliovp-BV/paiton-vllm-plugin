@@ -58,7 +58,7 @@ def install() -> None:
         if spec.method == "dspark" and DFLASH2 in spec.draft_model_config.architectures:
             from .speculator import Inkling2DFlash2Speculator
 
-            return Inkling2DFlash2Speculator(vllm_config, device)
+            return Inkling2DFlash2Speculator(vllm_config, device, req_states)
         return original_init(vllm_config, device, req_states)
 
     spec_decode.init_speculator = init_speculator
