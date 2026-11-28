@@ -206,6 +206,13 @@ class Inkling2Launcher(unittest.TestCase):
             server.main()
         return next(line['command'] for line in lines if 'command' in line), lines  # also for --dry-run
 
+    def test_draft_policy_leaves_seven_slots(self):
+        def table(argv):
+            return json.loads(argv[argv.index('--speculative-config') + 1])['num_speculative_tokens_per_batch_size']
+        self.assertEqual(table(self.started(PAITON_INK2_DRAFT_POLICY='1')[0]), [[1, 1, 7]])
+        self.assertEqual(table(self.started('--fast', PAITON_INK2_DRAFT_POLICY='1')[0]), [[1, 1, 7]])
+        self.assertEqual(table(self.started(PAITON_INK2_DRAFT_POLICY='0')[0]), [[1, 1, 5], [2, 4, 4]])
+
     def test_fast_is_one_switch_over_separate_variables(self):
         def parts(argv):
             config = json.loads(argv[argv.index('--speculative-config') + 1])

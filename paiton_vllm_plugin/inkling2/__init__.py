@@ -73,6 +73,11 @@ def register() -> None:
 
     install()
 
+    # Draft length per request from its acceptance history (PAITON_INK2_DRAFT_POLICY=1, opt-in)
+    from . import draft_policy
+
+    draft_policy.install()
+
     # Allocator cap after warm-up (PAITON_VRAM_HEADROOM_MIB, set by the launcher)
     from . import vram_cap
 

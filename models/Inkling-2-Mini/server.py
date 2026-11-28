@@ -167,6 +167,8 @@ def command(snapshot, host='0.0.0.0', extra=(), drafter=True, draft_snapshot=Non
     if os.environ.get('PAITON_INK2_DRAFTS_1'):  # FAST: drafts checked while one request runs
         table = config['num_speculative_tokens_per_batch_size']
         config = {**config, 'num_speculative_tokens_per_batch_size': [[1, 1, int(os.environ['PAITON_INK2_DRAFTS_1'])], *table[1:]]}
+    if os.environ.get('PAITON_INK2_DRAFT_POLICY') == '1':  # the plugin trims 7 slots per request (draft_policy.py)
+        config = {**config, 'num_speculative_tokens_per_batch_size': [[1, 1, config['num_speculative_tokens']]]}
     # Later arguments win in vLLM's parser, so `extra` (what the user adds after the image name) overrides these.
     return [sys.executable, '-m', 'vllm.entrypoints.openai.api_server',
         '--model', str(snapshot), '--served-model-name', os.environ.get('PAITON_SERVED_MODEL', 'inkling-2-mini'),
