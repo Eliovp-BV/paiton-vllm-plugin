@@ -504,8 +504,10 @@ class Inkling2ForConditionalGeneration(
             native_ops.release_projections(
                 weight for layer in self.model.layers for weight in (layer.attn.qkvr.weight, layer.attn.wo_ud.weight))
         elif native_ops.FP8_PREFILL:  # opt-in: e4m3 rows for prefill steps, the bf16 matrices stay for the rest
+            # full layers: the dynamic tap rows too, so they run inside the one fp8 launch of the input projection
             native_ops.fp8_prefill_rows(
-                weight for layer in self.model.layers for weight in (layer.attn.qkvr.weight, layer.attn.wo_ud.weight))
+                weight for layer in self.model.layers for weight in (layer.attn.qkvr.weight, layer.attn.wo_ud.weight) + (
+                    () if layer.is_local else (layer.attn.k_sconv.weight_proj, layer.attn.v_sconv.weight_proj)))
         host_embed.offload(self.model.embed_tokens)  # opt-in (PAITON_INK2_HOST_EMBED=1); the drafter shares the module
         if expert_pool.ENABLED:  # 16 GB cards: the expert slots on the card, seeded from the shipped plan
             if STEP:
