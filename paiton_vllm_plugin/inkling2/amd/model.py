@@ -503,6 +503,9 @@ class Inkling2ForConditionalGeneration(
             # The same for the attention projections: their 8-bit rows at load, the bf16 matrices given back.
             native_ops.release_projections(
                 weight for layer in self.model.layers for weight in (layer.attn.qkvr.weight, layer.attn.wo_ud.weight))
+        elif native_ops.FP8_PREFILL:  # opt-in: e4m3 rows for prefill steps, the bf16 matrices stay for the rest
+            native_ops.fp8_prefill_rows(
+                weight for layer in self.model.layers for weight in (layer.attn.qkvr.weight, layer.attn.wo_ud.weight))
         host_embed.offload(self.model.embed_tokens)  # opt-in (PAITON_INK2_HOST_EMBED=1); the drafter shares the module
         if expert_pool.ENABLED:  # 16 GB cards: the expert slots on the card, seeded from the shipped plan
             if STEP:

@@ -388,6 +388,22 @@ if PROJ not in ("bf16", "fp8", "int8"):
     raise ValueError("PAITON_INK2_PROJ must be bf16, fp8 or int8")
 _proj_rows: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}  # id(weight): (weight, codes, scale)
 
+# PAITON_INK2_FP8_PREFILL=1 (opt-in, LOSSY; default 0): steps of more than 128 rows run the routed NVFP4 experts and,
+# with PAITON_INK2_PROJ=bf16, the attention input and output projections on e4m3 operands (fp8 WMMA). The opt-in
+# libraries (`*_fp8_gfx1201.so` next to the exact ones) keep the exact code for every other call, so decode and draft
+# steps keep their bits; decode rows that share a step with a prompt chunk of more than 128 rows do not. The
+# projections cost one byte per weight more on the card (0.60 GiB, `fp8_prefill_rows`).
+FP8_PREFILL = os.environ.get("PAITON_INK2_FP8_PREFILL", "0")
+if FP8_PREFILL not in ("0", "1"):
+    raise ValueError("PAITON_INK2_FP8_PREFILL must be 0 or 1")
+FP8_PREFILL = FP8_PREFILL == "1"
+if FP8_PREFILL:  # before any library loads: the sequencer opens the libraries these keys name
+    for _name in ("PAITON_INK2_OPS_SO", "PAITON_INK2_MOE_SO"):
+        if _name in os.environ and "_fp8_" not in os.path.basename(os.environ[_name]):
+            os.environ[_name] = os.environ[_name].replace("_gfx1201.so", "_fp8_gfx1201.so")
+_fp8_prefill: list[torch.Tensor] = []  # the e4m3 rows and the scratch the operator library reads
+FP8_SCRATCH = 64 << 20  # quantized x of the prefill projections; longer steps run in chunks of rows
+
 
 def _rows_of(weight: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """The 8-bit rows of a projection weight (the module's parameter itself: the key outlives its bf16 data)."""
@@ -408,6 +424,25 @@ def release_projections(weights) -> None:
         _rows_of(weight)
         weight.data = weight.data.new_empty((0, weight.shape[1]))
     torch.cuda.empty_cache()
+
+
+def fp8_prefill_rows(weights) -> None:
+    """PAITON_INK2_FP8_PREFILL with bf16 projections: the e4m3 rows of `weights` (bf16 kept for the smaller steps),
+    registered with the operator library with one scratch buffer, at load so vLLM counts them."""
+    lib, scratch = _library(), None
+    if not hasattr(lib, "PaitonInkling2OpsFp8PrefillRegister"):
+        raise ValueError(f"PAITON_INK2_FP8_PREFILL=1 needs the opt-in operator library, got {os.environ['PAITON_INK2_OPS_SO']}")
+    for weight in weights:
+        codes, scale = head_rows(weight, "fp8")
+        _fp8_prefill.extend((codes, scale))
+        rc = lib.PaitonInkling2OpsFp8PrefillRegister(C.c_void_p(_ptr(weight, BF16, "fp8 prefill weight")), C.c_void_p(codes.data_ptr()),
+                                                     C.c_void_p(scale.data_ptr()), *weight.shape)
+        if rc != 0:
+            raise RuntimeError(f"PaitonInkling2OpsFp8PrefillRegister failed with HIP error {rc}")
+        scratch = scratch if scratch is not None else torch.empty(FP8_SCRATCH, dtype=torch.uint8, device=weight.device)
+    if scratch is not None:
+        _fp8_prefill.append(scratch)
+        lib.PaitonInkling2OpsFp8PrefillScratch(C.c_void_p(scratch.data_ptr()), C.c_size_t(scratch.numel()))
 
 
 def o_project(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
