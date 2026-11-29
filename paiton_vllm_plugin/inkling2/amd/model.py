@@ -457,6 +457,7 @@ class Inkling2ForConditionalGeneration(
         self.model = model_cls(text_config, quant_config, f"{prefix}model")
         # the largest step the scheduler can send: the native sequencer reserves its workspace for it (native_step.py)
         self.model.max_step_rows = vllm_config.scheduler_config.max_num_batched_tokens
+        self.model.max_requests = vllm_config.scheduler_config.max_num_seqs  # and how many requests share a step
         self.lm_head = ParallelLMHead(
             text_config.padded_vocab_size, text_config.hidden_size
         )
@@ -680,9 +681,11 @@ class Inkling2ForConditionalGeneration(
         if inputs_embeds is None:
             assert input_ids is not None
             inputs_embeds = self.model.embed_input_ids(input_ids)
-        out = self.model(positions, inputs_embeds)
+        rows = native_step.loop_rows(self.model, positions) if STEP else None  # None: every row
+        out = self.model(positions[:rows], inputs_embeds[:rows])
         if STEP:
-            native_step.reserve_after_loop(self.model, positions)
+            out = native_step.pad_rows(out, positions.shape[0])
+            native_step.reserve_after_loop(self.model, positions, self.visual)
         tap = getattr(self.model, "tap", None)
         if tap:
             # Bring-up check (PAITON_INK2_TAP_DIR, eager runs): per-visit

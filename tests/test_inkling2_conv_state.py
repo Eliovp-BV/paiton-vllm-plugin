@@ -30,8 +30,9 @@ def served(conv, retention, pool=17257, chunk=2048):
     visits in 64-token blocks, 5 window groups, 6 conv groups, the drafter's window; 17,257 pool blocks is the
     8.69 GiB of the 131K arms."""
     kw = dict(num_kv_heads=8, head_size=128, dtype=torch.bfloat16)
+    ckw = dict(retention_interval=retention) if hasattr(conv, 'retention_interval') else {}  # as the model's spec has it
     specs = [FullAttentionSpec(block_size=64, **kw)] + [SlidingWindowSpec(block_size=16, sliding_window=1024, **kw)] * 5 \
-        + [conv(block_size=BS, sliding_window=W, **KW)] * 6 + [SlidingWindowSpec(block_size=16, sliding_window=2048, **kw)]
+        + [conv(block_size=BS, sliding_window=W, **KW, **ckw)] * 6 + [SlidingWindowSpec(block_size=16, sliding_window=2048, **kw)]
     cfg = KVCacheConfig(num_blocks=pool, kv_cache_tensors=[], prefix_cache_retention_interval=retention,
                         kv_cache_groups=[KVCacheGroupSpec([f'l{i}'], s) for i, s in enumerate(specs)])
     return KVCacheManager(cfg, max_model_len=1 << 20, scheduler_block_size=64, hash_block_size=BS,

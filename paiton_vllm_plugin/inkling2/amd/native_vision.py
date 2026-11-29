@@ -121,6 +121,7 @@ class Inkling2NativeVision(nn.Module):
                     self._names[name] = (f"layer{i}_{field}", part)
         self._w: _Weights | None = None
         self._workspace: torch.Tensor | None = None
+        self._step = None  # the forward sequencer once its workspace serves here too (native_step.reserve_after_loop)
 
     def _raw(self, name: str, shape: tuple[int, ...]) -> None:
         self.register_parameter(
@@ -155,6 +156,19 @@ class Inkling2NativeVision(nn.Module):
             self._w = w
         return self._w
 
+    def _scratch(self, need: int, device) -> torch.Tensor:
+        """One workspace of `need` bytes for all images: the calls of one stream run in order. Where the forward
+        sequencer holds the workspace of a large step, that one serves: it is scratch between forwards, and the text
+        forward's launches come after ours on this stream. vLLM's profile run then counts one buffer, not two
+        (0.41 GiB for the largest image, 29 Nov 2026)."""
+        if self._workspace is not None and self._workspace.numel() >= need:
+            return self._workspace
+        shared = getattr(self._step, "workspace", None)
+        if shared is not None and shared.numel() >= need and shared.device == device:
+            return shared
+        self._workspace = torch.empty(need, dtype=torch.uint8, device=device)
+        return self._workspace
+
     def forward(self, pixels: torch.Tensor, grid_thw: torch.Tensor) -> torch.Tensor:
         grid = grid_thw.tolist()
         assert pixels.dtype == torch.bfloat16 and pixels.is_cuda
@@ -164,10 +178,8 @@ class Inkling2NativeVision(nn.Module):
         if any(h * w > MAX_CELLS for _, h, w in grid):
             raise ValueError(f"an image has more than {MAX_CELLS} cells of 40 x 40 pixels")
         lib, weights, pixels = _library(), self._weights(), pixels.contiguous()
-        # One workspace for all images: the calls of one stream run in order.
-        need = max((lib.PaitonInkling2VisionWorkspaceBytes(h, w) for _, h, w in grid), default=0)
-        if self._workspace is None or self._workspace.numel() < need:
-            self._workspace = torch.empty(need, dtype=torch.uint8, device=pixels.device)
+        workspace = self._scratch(
+            max((lib.PaitonInkling2VisionWorkspaceBytes(h, w) for _, h, w in grid), default=0), pixels.device)
         out = torch.empty((pixels.shape[0], self.hidden), dtype=torch.bfloat16, device=pixels.device)
         stream = torch.cuda.current_stream(pixels.device).cuda_stream
         cell = 0
@@ -179,8 +191,8 @@ class Inkling2NativeVision(nn.Module):
                 cols,
                 out.data_ptr() + cell * self.hidden * 2,
                 None,
-                self._workspace.data_ptr(),
-                self._workspace.numel(),
+                workspace.data_ptr(),
+                workspace.numel(),
                 0,
                 stream,
             )
