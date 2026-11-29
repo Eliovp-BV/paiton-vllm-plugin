@@ -87,7 +87,7 @@ class Inkling2Launcher(unittest.TestCase):
         for arguments in ((), ('--drafter', 'dflash2')):
             config, prepare = self.served(*arguments)
             self.assertEqual((config['method'], config['model'], config['num_speculative_tokens']), ('dspark', '/draft', 7))
-            self.assertEqual(config['num_speculative_tokens_per_batch_size'], [[1, 1, 5], [2, 4, 4]])
+            self.assertEqual(config['num_speculative_tokens_per_batch_size'], [[1, 1, 7]])  # the draft policy's slots
             self.assertEqual(config['draft_sample_method'], 'probabilistic')  # sampled drafts at temperature above 0
             self.assertEqual([call.args[2:] for call in prepare.call_args_list], [(), (entry,)])
         config, prepare = self.served('--drafter', 'dspark')
@@ -217,34 +217,56 @@ class Inkling2Launcher(unittest.TestCase):
         def parts(argv):
             config = json.loads(argv[argv.index('--speculative-config') + 1])
             return argv[argv.index('--max-num-batched-tokens') + 1], config['num_speculative_tokens_per_batch_size']
-        argv, lines = self.started()
+        started = lambda *a, **k: self.started(*a, **{'PAITON_INK2_DRAFT_POLICY': '0', **k})  # the tables without the policy
+        argv, lines = started()
         self.assertEqual(parts(argv), ('2048', [[1, 1, 5], [2, 4, 4]]))  # the release default
         self.assertFalse([line for line in lines if 'fast_profile' in line])  # nothing printed without a fast setting
-        argv, lines = self.started('--fast')
-        self.assertEqual(parts(argv), ('2048', [[1, 1, 4], [2, 4, 4]]))
+        argv, lines = started('--fast')
+        self.assertEqual(parts(argv), ('4096', [[1, 1, 4], [2, 4, 4]]))
         self.assertIn({'fast_profile': server.FAST}, lines)
         environment = next(line['environment'] for line in lines if 'environment' in line)
         self.assertNotIn('PAITON_RUNNER_GLUE_ACCEPT', environment)  # exact: relaxed acceptance is the 3-bit image's
         self.assertNotIn('PAITON_INK2_PROJ', environment)
-        argv, lines = self.started(PAITON_RUNNER_GLUE_ACCEPT='0.3,0.6')  # alone: command unchanged, line names it
+        argv, lines = started(PAITON_RUNNER_GLUE_ACCEPT='0.3,0.6')  # alone: command unchanged, line names it
         self.assertEqual(parts(argv), ('2048', [[1, 1, 5], [2, 4, 4]]))
         self.assertIn({'fast_profile': {'PAITON_RUNNER_GLUE_ACCEPT': '0.3,0.6'}}, lines)
         for name, value, want in (('PAITON_INK2_PREFILL_CHUNK', '512', ('512', [[1, 1, 5], [2, 4, 4]])),
                                   ('PAITON_INK2_DRAFTS_1', '4', ('2048', [[1, 1, 4], [2, 4, 4]]))):
-            argv, lines = self.started(**{name: value})  # one alone, without --fast
+            argv, lines = started(**{name: value})  # one alone, without --fast
             self.assertEqual(parts(argv), want)
             self.assertIn({'fast_profile': {name: value}}, lines)
-        argv, lines = self.started('--fast', PAITON_INK2_DRAFTS_1='5')  # `docker run -e` wins over --fast
-        self.assertEqual(parts(argv), ('2048', [[1, 1, 5], [2, 4, 4]]))
-        argv, _ = self.started('--fast', '--drafter', 'dspark')
-        self.assertEqual(parts(argv), ('2048', [[1, 1, 4], [2, 4, 4]]))
+        argv, lines = started('--fast', PAITON_INK2_DRAFTS_1='5')  # `docker run -e` wins over --fast
+        self.assertEqual(parts(argv), ('4096', [[1, 1, 5], [2, 4, 4]]))
+        argv, _ = started('--fast', '--drafter', 'dspark')
+        self.assertEqual(parts(argv), ('4096', [[1, 1, 4], [2, 4, 4]]))
         self.assertEqual(server.DRAFTER['num_speculative_tokens_per_batch_size'], [[1, 1, 5], [2, 4, 4]])  # not changed in place
-        self.assertNotIn('--speculative-config', self.started('--fast', '--no-drafter')[0])
+        self.assertNotIn('--speculative-config', started('--fast', '--no-drafter')[0])
         for bad in ('0', '8', 'four'):
             with self.assertRaises(SystemExit):
-                self.started(PAITON_INK2_DRAFTS_1=bad)
+                started(PAITON_INK2_DRAFTS_1=bad)
         with self.assertRaises(SystemExit) as stop:  # the 16 GB profile has its own chunk and one request
-            self.started('--fast', '--dry-run', '15.9')
+            started('--fast', '--dry-run', '15.9')
+        self.assertIn('32 GB', str(stop.exception))
+
+    def test_release_defaults_and_fp8_prefill(self):
+        def env(lines):
+            return next(line['environment'] for line in lines if 'environment' in line)
+        argv, lines = self.started()  # 32 GB: draft policy and prompt lookup on, exact, no fp8
+        self.assertEqual((env(lines).get('PAITON_INK2_DRAFT_POLICY'), env(lines).get('PAITON_INK2_LOOKUP')), ('1', '1'))
+        self.assertNotIn('PAITON_INK2_FP8_PREFILL', env(lines))
+        self.assertFalse([line for line in lines if 'fp8_prefill' in line])
+        self.assertEqual(env(self.started(PAITON_INK2_LOOKUP='0')[1])['PAITON_INK2_LOOKUP'], '0')  # -e turns one off
+        self.assertNotIn('PAITON_INK2_LOOKUP', env(self.started('--drafter', 'dspark')[1]))  # DFlash2 only
+        for arguments, chunk in ((('--fp8-prefill',), '2048'), (('--fp8-prefill', '--fast'), '4096')):
+            argv, lines = self.started(*arguments)  # alone or with --fast
+            self.assertEqual(env(lines)['PAITON_INK2_FP8_PREFILL'], '1')
+            self.assertEqual(argv[argv.index('--max-num-batched-tokens') + 1], chunk)
+            self.assertTrue([line for line in lines if 'fp8_prefill' in line])
+        argv, lines = self.started('--dry-run', '15.9')  # the 16 GB profile keeps what it shipped with
+        self.assertNotIn('PAITON_INK2_DRAFT_POLICY', env(lines))
+        self.assertNotIn('PAITON_INK2_LOOKUP', env(lines))
+        with self.assertRaises(SystemExit) as stop:
+            self.started('--fp8-prefill', '--dry-run', '15.9')
         self.assertIn('32 GB', str(stop.exception))
 
     def test_w3_image_starts_with_its_settings(self):

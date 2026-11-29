@@ -189,16 +189,16 @@ VRAM_HEADROOM_MIB = 1024
 # --fast (opt-in, 32 GB cards): the measured fast settings, exact. Each is its own environment variable, so `docker run
 # -e` sets one alone or overrides it; --fast only picks the set. PAITON_INK2_PREFILL_CHUNK: prompt tokens per step
 # (default 2,048 since 29 Nov 2026: with the sparse conv blocks and one step workspace it keeps the full 1,048,576-token
-# auto context; 512 before, where 2,048 cost context). PAITON_INK2_DRAFTS_1: drafts
-# checked while one request runs (default 5); 4 = check steps +4.6 %.
-FAST = dict(PAITON_INK2_PREFILL_CHUNK='2048', PAITON_INK2_DRAFTS_1='4')
+# auto context; 512 before, where 2,048 cost context; 4,096 = prefill +5 to +6 % at 16K-64K, auto context 859,072).
+# PAITON_INK2_DRAFTS_1: drafts checked while one request runs (default 5); 4 = check steps +4.6 %.
+FAST = dict(PAITON_INK2_PREFILL_CHUNK='4096', PAITON_INK2_DRAFTS_1='4')
 # The 3-bit image (built with INK2_IMAGE=w3, so PAITON_INK2_IMAGE=w3): its start without flags is the fast set plus two
 # lossy settings, with the routed experts as 3-bit codes from a W3X folder (--w3x DIR or PAITON_INK2_W3X).
 # PAITON_RUNNER_GLUE_ACCEPT (read by the image's sampler glue): relaxed draft acceptance "eps,delta"; at a temperature
 # above 0 a draft is also kept when the model gives it at least min(eps, delta x its top probability); 0.1,0.3 = prose
 # +25 % at one request, distribution test against no drafter FAIL (26 Nov 2026). PAITON_INK2_PROJ=int8
 # (--int8-attention): attention projections as 8-bit rows, check steps +7 % with relaxed acceptance (26 Nov 2026).
-W3_FAST = dict(FAST, PAITON_RUNNER_GLUE_ACCEPT='0.1,0.3', PAITON_INK2_PROJ='int8')
+W3_FAST = dict(FAST, PAITON_INK2_PREFILL_CHUNK='2048', PAITON_RUNNER_GLUE_ACCEPT='0.1,0.3', PAITON_INK2_PROJ='int8')  # as measured
 WHOLE = dict(PAITON_INK2_PREFILL_CHUNK=math.inf, PAITON_INK2_DRAFTS_1=DRAFTER['num_speculative_tokens'])  # 1 to top
 FAST_PATHS = ('PAITON_INK2_W3X',)  # fast settings that name a path, so --fast cannot set them: --w3x DIR
 
@@ -354,9 +354,14 @@ def main():
                              'decode, a small measurable change of the output distribution (KL +0.003)')
     parser.add_argument('--fast', action='store_true',
                         help='opt-in, 32 GB cards: the measured fast settings ('
-                             + ', '.join(f'{k}={v}' for k, v in FAST.items()) + '): prefill about 37 %% faster, '
-                             '4.6 %% more check steps at one request, exact, auto context about 525K tokens instead of '
+                             + ', '.join(f'{k}={v}' for k, v in FAST.items()) + '): prefill about 6 %% faster, '
+                             '4.6 %% more check steps at one request, exact, auto context about 859K tokens instead of '
                              '1,048,576; `docker run -e NAME=value` sets or overrides one alone')
+    parser.add_argument('--fp8-prefill', action='store_true',
+                        help='opt-in, 32 GB cards, NOT exact: prompt steps of more than 128 tokens run the experts, '
+                             'attention projections and full-attention probabilities in 8 bits; prefill about 1.4x '
+                             'at 16K, top-1 agreement with the exact output about 96.5 %%, about 95K tokens less auto '
+                             'context; decode and short prompts stay exact; works alone or with --fast')
     parser.add_argument('--w3x', metavar='DIR', default=None,
                         help='opt-in, not exact: routed experts as 3-bit codes from the W3X folder DIR (manifest.json '
                              'and layer files; the manifest says per layer 3-bit or the checkpoint format): 8.90 GiB '
@@ -416,8 +421,9 @@ def main():
     free = None if args.download_only else args.dry_run if planned else card_free_gib()
     # the switch counts the real expert bytes: smaller 3-bit experts leave the same room for the rest
     if free is not None and free < SMALL_CARD_GIB - (EXPERTS_GIB - experts):  # before the download: a card that cannot serve stops here
-        if args.fast:
-            raise SystemExit(f'--fast is for 32 GB cards; this card has {free:.1f} GiB free VRAM')
+        for flag, on in (('--fast', args.fast), ('--fp8-prefill', args.fp8_prefill)):
+            if on:
+                raise SystemExit(f'{flag} is for 32 GB cards; this card has {free:.1f} GiB free VRAM')
         if experts < EXPERTS_GIB:
             raise SystemExit(f'--w3x: 3-bit experts need {SMALL_CARD_GIB - (EXPERTS_GIB - experts):.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
@@ -472,6 +478,14 @@ def main():
         extra = ['--no-async-scheduling', *extra]
     if args.int8_attention:
         os.environ['PAITON_INK2_PROJ'] = 'int8'
+    if args.fp8_prefill:  # lossy opt-in (plugin native_ops.py): the *_fp8_gfx1201.so libraries for prompt steps
+        os.environ['PAITON_INK2_FP8_PREFILL'] = '1'
+        print(json.dumps({'fp8_prefill': 'prompt steps above 128 tokens in 8 bits (not exact)'}), flush=True)
+    if drafter == 'dflash2' and not w3_image and not os.environ.get('PAITON_INK2_EXPERT_POOL_GIB'):
+        # 32 GB defaults since 29 Nov 2026, both exact: draft length from each request's acceptance (draft_policy.py)
+        # and prompt-lookup drafts for replies that copy the context (lookup library); -e NAME=0 turns one off
+        os.environ.setdefault('PAITON_INK2_DRAFT_POLICY', '1')
+        os.environ.setdefault('PAITON_INK2_LOOKUP', '1')
     if args.kv_cache:
         os.environ['PAITON_INK2_KV'] = args.kv_cache
     # Defaults of the release; `docker run -e NAME=value` overrides one for a comparison. PAITON_INK2_HOST_EMBED=1: the
