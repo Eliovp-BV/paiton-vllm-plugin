@@ -366,7 +366,11 @@ def test_every_mode_runs_its_r2_image(lf, monkeypatch, capsys, tmp_path, mode):
             mode_cmd(lf, monkeypatch, capsys, tmp_path, mode, 125.8)
         monkeypatch.setitem(lf.COMMON, key, dict(lf.COMMON[key], fnexec_modes=None))
     run_args = mode_cmd(lf, monkeypatch, capsys, tmp_path, mode, 125.8).split('docker run')[1]
-    if mode.endswith('-native'):   # release candidate 20261023-pc: one local image for every native mode
+    if mode == '3bit-mtp-native':   # k5 rc (29 Nov): its own image; the digest is a placeholder until publish
+        k5 = lf.COMMON['image_3bit_native_k5']
+        assert key == 'image_3bit_native_k5' and k5['tag'].endswith('20261129-k5-v1') and f"{k5['tag']}@{k5['digest']}" in run_args
+        return
+    if mode.endswith('-native'):   # release candidate 20261023-pc: one local image for every other native mode
         assert 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1@sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c' in run_args
         return
     if mode.startswith('4bit'):   # release 20261017: the 4-bit torch modes keep the published image

@@ -421,15 +421,18 @@ def test_native_3bit_mtp_mode(lf, monkeypatch, tmp_path, capsys):
     assert 'PAITON_FN_EXPERT_TIER' not in env and 'PAITON_FN_TIER_LEND_ACT' not in env
     four = lf.MODES['4bit-mtp-native']['env']   # the gated 4-bit native config's capsule / eviction / rope / subchunk keys
     assert all(env[k] == four[k] for k in ('PAITON_FN_ROPE_TRIM', 'PAITON_FN_SUBCHUNK'))
-    # r6 (17 Oct): the W3 prefill down162 + gate-up capsule in its own bundle dir; 4-bit keeps moe-grouped-r1
-    assert (env['PAITON_MOE_GROUPED_PATH'], env['PAITON_MOE_PF_W3']) == ('/opt/paiton/runtime/moe-grouped-w3', 'down162+gu')
+    # r6 (17 Oct): the W3 prefill down162 + gate-up capsule in its own bundle dir (k5 rc, 29 Nov: moe-grouped-k5); 4-bit keeps moe-grouped-r1
+    assert (env['PAITON_MOE_GROUPED_PATH'], env['PAITON_MOE_PF_W3']) == ('/opt/paiton/runtime/moe-grouped-k5/moe_grouped.so', 'down162+gu')
     assert four['PAITON_MOE_GROUPED_PATH'] == '/opt/paiton/runtime/moe-grouped-r1' and 'PAITON_MOE_PF_W3' not in four
     assert env['HSA_USERPTR_FOR_PAGED_MEM'] == '0'   # host pools auto: GTT pools when the GTT holds the host PLE (dry(): 200 GiB free)
     assert '--kv-cache-memory-bytes 4831838208' in inner and '--async-scheduling' in inner and '--compilation-config' not in inner
     # 17 Oct: the distilled drafter is the 3-bit default (decode +9.0 %); its checkpoint is local only, so without it: stock
-    assert 'drafter: stock (the B4gh5-mtpft checkpoint is not at' in out or 'drafter: distilled (weights_3bit_mtpft, the mode default)' in out
+    assert 'drafter: stock (the D3s checkpoint is not at' in out or 'drafter: distilled (weights_3bit_d3s, the mode default)' in out
     assert (env['PAITON_FN_PF_RS_LL'], env['PAITON_FN_ADMIT'], env['PAITON_FN_ADMIT_MARGIN_MS'], env['PAITON_FN_PF_MIXED_MTP']) == ('1', 'finish', '5', '1')
-    assert env['PAITON_FN_MALL_PF'] == 'd1:mlp:4:40,d2:mlp:4,d3-8:win:4' and env['PAITON_TP_COLLECTIVE_PATH'] == '/opt/paiton/runtime/tp-collective-rsll/tp_collective.so'
+    assert env['PAITON_FN_MALL_PF'] == 'd1:mlp:4:41,d2:mlp:4,d3-8:win:4' and env['PAITON_TP_COLLECTIVE_PATH'] == '/opt/paiton/runtime/tp-collective-k5/tp_collective.so'
+    # k5 rc (29 Nov): Kmax 5 with the host-picked draft depth, the dense QSA forms and the mixers capsule of the stacked candidate
+    assert (env['PAITON_FN_SPEC_K'], env['PAITON_FN_SPEC_HOST'], env['PAITON_FN_QSA_DENSE']) == ('4,3,3,3,3,3,3,3', '0.9,0.9', '1')
+    assert env['PAITON_FN_MIXERS_PATH'] == '/opt/paiton/runtime/fn-mixers-k5/fn_mixers.so' and lf.MODES['3bit-mtp-native']['native']['lib_dir_mount'] == '/opt/paiton/runtime/fnexec-k5'
     for bad in (('--native-env', 'PAITON_FN_KV_LEASE=on'), ('--native-env', 'PAITON_FN_TIER_DYNAMIC=1'), ('--dev-env', 'PAITON_FN_TIER_LEND_ACT=1')):
         with pytest.raises(SystemExit, match='every expert is in VRAM'):
             dry(lf, monkeypatch, tmp_path, capsys, '--fnexec-lib', str(lib), *bad, mode='3bit-mtp-native')
@@ -446,9 +449,9 @@ def test_native_3bit_mtp_mode(lf, monkeypatch, tmp_path, capsys):
 def test_native_spec_tokens_dev_switch(lf, monkeypatch, tmp_path, capsys):
     # SPECN SPEC2 (16 Oct): opt-in num_speculative_tokens 4 / 5 on the native MTP modes; the lib's kv files must match that K
     lib = tmp_path / 'libpaiton_fnexec.so'; lib.write_bytes(b'x')
-    for mode in ('4bit-mtp-native', '3bit-mtp-native'):
+    for mode, k in (('4bit-mtp-native', 3), ('3bit-mtp-native', 5)):   # k5 rc (29 Nov): the 3-bit mode's own K is 5
         out, argv, env, vols, inner = dry(lf, monkeypatch, tmp_path, capsys, '--fnexec-lib', str(lib), mode=mode)
-        assert '"num_speculative_tokens": 3' in inner, mode   # default: the mode
+        assert f'"num_speculative_tokens": {k}' in inner, mode   # default: the mode
         out, argv, env, vols, inner = dry(lf, monkeypatch, tmp_path, capsys, '--fnexec-lib', str(lib), '--spec-tokens', '5', mode=mode)
         assert '"num_speculative_tokens": 5' in inner and '"method": "mtp"' in inner and '--async-scheduling' in inner, mode
     with pytest.raises(SystemExit, match='serves prefix caching'):
@@ -655,13 +658,16 @@ def test_d1_baked_assembly(lf, monkeypatch, tmp_path):
     assert seen['input'].count(f'  {lf.DRAFTER_ROOT}/b4gh5-mtpft/') == len(lf.COMMON['weights_4bit_mtpft']['drafter_sha256'])
 
 
+IMAGE_DRAFTER = {'4bit': 'b4gh5-mtpft', '3bit': 'd3s'}   # k5 rc (29 Nov): the 3-bit native mode's image carries the D3s drafter
+
+
 @pytest.mark.parametrize('mode, name', [('4bit', '4bit'), ('decode', '3bit')])
 def test_d1_baked_is_the_default(lf, monkeypatch, tmp_path, capsys, mode, name):
     # no distilled dir, no --weights: the image's drafter (distilled) on the published checkpoint, the executor default manifest
-    for key in ('weights_4bit_mtpft', 'weights_3bit_mtpft'):
+    for key in ('weights_4bit_mtpft', 'weights_3bit_d3s'):
         monkeypatch.setitem(lf.COMMON, key, dict(lf.COMMON[key], default_dir=str(tmp_path / 'absent')))
     out, argv, env, vols, inner = native_default_env(lf, monkeypatch, tmp_path, capsys, mode)
-    assert 'drafter: distilled' in out and 'the image drafter b4gh5-mtpft' in out and 'drafter: stock' not in out, out[-800:]
+    assert 'drafter: distilled' in out and f'the image drafter {IMAGE_DRAFTER[name]}' in out and 'drafter: stock' not in out, out[-800:]
     assert env['PAITON_FN_MODE_NAME'] == name and 'PAITON_FN_MANIFEST' not in env
     out, argv, env, vols, inner = native_default_env(lf, monkeypatch, tmp_path, capsys, mode, '--drafter', 'stock')
     assert 'image drafter' not in out and env['PAITON_FN_MANIFEST'].endswith(f'/manifest-{name}-stock.json')
@@ -697,7 +703,7 @@ def test_r6_default_is_torch(lf, monkeypatch, tmp_path, capsys, mode, alias, nam
     assert 'PAITON_FN_NATIVE' not in env and f'mode {mode}: the torch worker (the default); --fn-worker native = --mode {alias}' in out
     assert 'KV profile' not in out and 'image drafter' not in out
     out, argv, env, vols, inner = native_default_env(lf, monkeypatch, tmp_path, capsys, mode, '--fn-worker', 'native', native_default=False)
-    assert env['PAITON_FN_NATIVE'] == '1' and env['PAITON_FN_MODE_NAME'] == name and 'the image drafter b4gh5-mtpft' in out
+    assert env['PAITON_FN_NATIVE'] == '1' and env['PAITON_FN_MODE_NAME'] == name and f'the image drafter {IMAGE_DRAFTER[name]}' in out
     assert (name == '3bit') or 'KV profile capacity (the default)' in out
 
 

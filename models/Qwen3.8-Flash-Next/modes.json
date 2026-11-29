@@ -176,6 +176,31 @@
         "note": "the distilled drafter ships in the image (/opt/paiton/drafter/b4gh5-mtpft, one shared layer, ~7.5 GB, the same three files for 3-bit and 4-bit + a manifest.json per checkpoint). Without a local copy of this checkpoint the launcher assembles <published checkpoint>-b4gh5-mtpft (hard links + links to the image files); --dry-run checks the image files against drafter_sha256"
       }
     },
+    "weights_3bit_d3s": {
+      "hf_repo": "EliovpAI/Qwen3.8-Flash-Next-W3A8-Paiton-RDNA4",
+      "hf_revision": null,
+      "local_only": true,
+      "default_dir": "~/paiton-models/Qwen3.8-Flash-Next-W3A8-d3s",
+      "drafter": "D3s (MTP drafter retrained on the served 3-bit target, same architecture and formats as the published drafter)",
+      "drafter_sha256": {
+        "mtp/mtp-draft-e4m3.safetensors": "8469630207df05ed316ec1b36fc26806747cc00e269a69ee8849484cd534e21e",
+        "mtp/mtp-experts.safetensors": "95a2f1484463c8b1a62054dcfbef1b161aa7c7338fd19b2ebb0c2d34739ae4d4",
+        "common/bf16-mtp-vision.safetensors": "454db9407c90cb6bea537f09d0144ed60636c51093741b5081a663c4ad9ebcf8",
+        "manifest.json": "ec0416975ffbc4ff0ebdbe749652643f055441aa1fdf89f36602ef9ba9319af6"
+      },
+      "note": "the published 3-bit checkpoint with the D3s drafter files; the files ship in the k5-v1 image, not on Hugging Face",
+      "baked": {
+        "id": "d3s",
+        "of": "weights_3bit",
+        "files": {
+          "mtp/mtp-draft-e4m3.safetensors": "mtp/mtp-draft-e4m3.safetensors",
+          "mtp/mtp-experts.safetensors": "mtp/mtp-experts.safetensors",
+          "common/bf16-mtp-vision.safetensors": "common/bf16-mtp-vision.safetensors",
+          "manifest.json": "w3a8/manifest.json"
+        },
+        "note": "the D3s drafter ships in the k5-v1 image (/opt/paiton/drafter/d3s, one layer, about 7.5 GB: three weight files and the checkpoint manifest). The launcher assembles <published checkpoint>-d3s (hard links + links to the image files); --dry-run checks the image files against drafter_sha256"
+      }
+    },
     "image_4bit": {
       "tag": "ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261017-r1",
       "digest": "sha256:b801bafd3f4cbc04b99153180514845894f98554f49fccdbfe0d6344b47034d9",
@@ -227,6 +252,22 @@
       ],
       "file_gib_full": 58.2,
       "note": "launcher --expert-cold (auto on hosts where even the file-backed layout does not fit MemAvailable): the coldest share of each decoder layer's experts (by the routing counts) leaves the pinned host pool for one file per GPU (<weights>-expert-cold, written at the first start, reused after); before each MoE launch a gate kernel reads the routed ones into a pinned bounce buffer. Same output, slower. Needs an image with the cold-expert runtime (images). Measured 15 Oct on the r4 image under a 60 GiB memory limit (a 64 GB host), with the reuse cache (384 slots per GPU) and the file-backed PLE layout: cold share 0.2 keeps about 51 GiB of host RAM in use while serving (the memory limit fills with page cache from the file-backed files, as designed), output identical to the pinned layout; --mode 4bit about 85 tok/s single-stream and 181 at 8 requests, --mode 4bit-long about 89 / 237 with needles at 131K tokens 5/5. Share 0.1 (about 55 GiB, measured 14 Oct without the reuse cache) is picked only where it fits (about 72 GB and up)."
+    },
+    "image_3bit_native_k5": {
+      "tag": "ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261129-k5-v1",
+      "digest": "sha256:{{PIN:FN_DIGEST}}",
+      "fnexec_manifest_alias": {
+        "8a5c91161dacb4690328c6fd64d1cdc8b1986f8fcc4ee3e70293c919b9de71ad": {
+          "suffix": "w3a8-71faf406",
+          "files": ["manifest-3bit-stock.json"]
+        }
+      },
+      "note": "3-bit native release image 20261129-k5-v1 (--mode decode --fn-worker native only): the 20261107-hib-v1 image (4c952985) plus one layer of new directories: /opt/paiton/runtime/fnexec-k5 (executor with the host-picked draft depth, 3-bit mode files at 5 speculative tokens), tp-collective-k5, fn-mixers-k5, moe-grouped-k5 and the drafter /opt/paiton/drafter/d3s. Every file of hib-v1 is unchanged, and every other native mode stays on hib-v1 (image_4bit_native)",
+      "fnexec_in_image": true,
+      "fnexec_modes": [
+        "3bit"
+      ],
+      "drafter_in_image": "d3s"
     },
     "image_4bit_native": {
       "tag": "ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1",
@@ -1432,7 +1473,7 @@
         "PAITON_FN_TAIL_BYPASS": "1",
         "PAITON_FN_TRUNK_ACT": "bf16",
         "PAITON_FN_W8A8_PROMPT": "1",
-        "PAITON_MOE_GROUPED_PATH": "/opt/paiton/runtime/moe-grouped-w3",
+        "PAITON_MOE_GROUPED_PATH": "/opt/paiton/runtime/moe-grouped-k5/moe_grouped.so",
         "PAITON_PLUGIN_MODE": "flashnext",
         "PAITON_RUNTIME_COMPAT_FLOW": "0",
         "PAITON_TP_AR_MAX_ROWS": "2048",
@@ -1468,7 +1509,7 @@
         "--tensor-parallel-size",
         "2",
         "--speculative-config",
-        "{\"method\": \"mtp\", \"num_speculative_tokens\": 3}"
+        "{\"method\": \"mtp\", \"num_speculative_tokens\": 5}"
       ],
       "disabled_pth": [
         "/usr/local/lib/python3.12/dist-packages/000_paiton_runtime_compat.pth",
@@ -1499,11 +1540,11 @@
       "requires": [
         "mtp/mtp-draft-e4m3.safetensors"
       ],
-      "note": "3-bit, native Paiton worker with MTP (K 3): --mode decode's configuration through the native worker; every expert in VRAM (no host experts, so no dynamic tier, no idle-KV lease, no ACT lend); KV cache 4.5 GiB per GPU (about 551,098 tokens; a bigger KV costs no speed on 3-bit); drafter: distilled (default) or --drafter stock",
+      "note": "3-bit, native Paiton worker with MTP (up to 5 drafts per step for one request, 3 for two or more): --mode decode's configuration through the native worker; every expert in VRAM (no host experts, so no dynamic tier, no idle-KV lease, no ACT lend); KV cache 4.5 GiB per GPU (about 542,208 tokens; a bigger KV costs no speed on 3-bit); drafter: distilled (default) or --drafter stock",
       "host_pools_default": "auto",
-      "kv_pool_tokens": 551098,
-      "status": "release 20261017 (3-bit): opt-in, --mode decode --fn-worker native (the default of --mode decode is the torch worker); the 4-bit release image carries the 3-bit executor files. Defaults: RS-LL + its TP collective, fnadmit finish / 5 ms, MIXED-MTP, MALL_PF d1:mlp:4:40,d2:mlp:4,d3-8:win:4 (17 Oct: decode 271.8 / 262.6 vs 263.6 / 254.8 at cap 32, greedy 6/6), the W3 prefill down162 + gate-up capsule (moe-grouped-w3, PAITON_MOE_PF_W3=down162+gu; TTFT 57 -> 55, identical tokens); distilled drafter (decode 222.3 vs stock 204.0), the stock drafter when its checkpoint is absent",
-      "image_key": "image_4bit_native",
+      "kv_pool_tokens": 542208,
+      "status": "release 20261017 (3-bit): opt-in, --mode decode --fn-worker native (the default of --mode decode is the torch worker); the 4-bit release image carries the 3-bit executor files. Defaults: RS-LL + its TP collective, fnadmit finish / 5 ms, MIXED-MTP, MALL_PF d1:mlp:4:40,d2:mlp:4,d3-8:win:4 (17 Oct: decode 271.8 / 262.6 vs 263.6 / 254.8 at cap 32, greedy 6/6), the W3 prefill down162 + gate-up capsule (moe-grouped-w3, PAITON_MOE_PF_W3=down162+gu; TTFT 57 -> 55, identical tokens); distilled drafter (decode 222.3 vs stock 204.0), the stock drafter when its checkpoint is absent. Release 20261129 (k5-v1, its own image, key image_3bit_native_k5): the executor, TP collective, mixers and grouped MoE of the stacked candidate in their own image directories (fnexec-k5, tp-collective-k5, fn-mixers-k5, moe-grouped-k5) and the retrained drafter D3s in the image (/opt/paiton/drafter/d3s); one request drafts 4 tokens per step at temperature 0 (PAITON_FN_SPEC_K=4,3,3,3,3,3,3,3; two or more requests draft 3) and 3 to 5 at a temperature above 0: the host makes the 4th draft when the product of the first two drafts' probabilities is at least 0.9 and the 5th when that of the first three is (PAITON_FN_SPEC_HOST=0.9,0.9; --native-env PAITON_FN_SPEC_HOST=0 switches the host pick off, 4 drafts); MALL_PF d1:mlp:4:41; dense QSA graph forms (PAITON_FN_QSA_DENSE=1). Every draft is verified by the target, so greedy output is unchanged; --drafter stock loads the published drafter on the same executor (not measured with this release)",
+      "image_key": "image_3bit_native_k5",
       "native": {
         "worker_cls": "paiton_vllm_plugin.flashnext.fnworker.PaitonFNWorker",
         "mask_invalid": "99,98",
@@ -1527,15 +1568,19 @@
           "PAITON_FN_EARLY_TOKENS": "1",
           "PAITON_FN_DROP_DEAD_ROWS": "1",
           "PAITON_FN_PF_MIXED_MTP": "1",
-          "PAITON_FN_MALL_PF": "d1:mlp:4:40,d2:mlp:4,d3-8:win:4",
+          "PAITON_FN_MALL_PF": "d1:mlp:4:41,d2:mlp:4,d3-8:win:4",
           "PAITON_MOE_PF_W3": "down162+gu",
           "PAITON_FN_ADMIT": "finish",
           "PAITON_FN_ADMIT_MARGIN_MS": "5",
           "PAITON_FN_PF_RS_LL": "1",
-          "PAITON_TP_COLLECTIVE_PATH": "/opt/paiton/runtime/tp-collective-rsll/tp_collective.so"
+          "PAITON_TP_COLLECTIVE_PATH": "/opt/paiton/runtime/tp-collective-k5/tp_collective.so",
+          "PAITON_FN_MIXERS_PATH": "/opt/paiton/runtime/fn-mixers-k5/fn_mixers.so",
+          "PAITON_FN_QSA_DENSE": "1",
+          "PAITON_FN_SPEC_K": "4,3,3,3,3,3,3,3",
+          "PAITON_FN_SPEC_HOST": "0.9,0.9"
         },
         "note": "layer 1: ROCR_VISIBLE_DEVICES = mask_invalid for every process, the real list in PAITON_FN_GPU_MASK (the executor restores it before hipInit); layer 2: guard_module imported at interpreter start through a .pth (torch.cuda._lazy_init raises, is_available False); layer 3: the worker/guard patch RocmPlatform.set_device and synchronize_device. Init args from env: PAITON_FN_CARD_BUDGET_GIB, PAITON_FN_FNEXEC_LIB, PAITON_FN_GUARD, PAITON_FN_NATIVE_LOG",
-        "lib_dir_mount": "/opt/paiton/runtime/fnexec",
+        "lib_dir_mount": "/opt/paiton/runtime/fnexec-k5",
         "serves_mode": "decode",
         "is_default": false,
         "all_vram": true,
@@ -1543,7 +1588,7 @@
         "native_only": true,
         "drafters": {
           "stock": "weights_3bit",
-          "distilled": "weights_3bit_mtpft"
+          "distilled": "weights_3bit_d3s"
         },
         "drafter_default": "distilled",
         "manifest_by_drafter": {
