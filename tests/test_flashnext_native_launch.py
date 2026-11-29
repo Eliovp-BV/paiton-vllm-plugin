@@ -432,6 +432,8 @@ def test_native_3bit_mtp_mode(lf, monkeypatch, tmp_path, capsys):
     assert env['PAITON_FN_MALL_PF'] == 'd1:mlp:4:41,d2:mlp:4,d3-8:win:4' and env['PAITON_TP_COLLECTIVE_PATH'] == '/opt/paiton/runtime/tp-collective-k5/tp_collective.so'
     # k5 rc (29 Nov): Kmax 5 with the host-picked draft depth, the dense QSA forms and the mixers capsule of the stacked candidate
     assert (env['PAITON_FN_SPEC_K'], env['PAITON_FN_SPEC_HOST'], env['PAITON_FN_QSA_DENSE']) == ('4,3,3,3,3,3,3,3', '0.9,0.9', '1')
+    # the worker and the executor read <runtime dir>/fnexec/<mode files> first; the image keeps the 20261107 executor in /opt/paiton/runtime/fnexec
+    assert env['PAITON_FN_RUNTIME_DIR'] == '/opt/paiton/runtime-k5'
     assert env['PAITON_FN_MIXERS_PATH'] == '/opt/paiton/runtime/fn-mixers-k5/fn_mixers.so' and lf.MODES['3bit-mtp-native']['native']['lib_dir_mount'] == '/opt/paiton/runtime/fnexec-k5'
     for bad in (('--native-env', 'PAITON_FN_KV_LEASE=on'), ('--native-env', 'PAITON_FN_TIER_DYNAMIC=1'), ('--dev-env', 'PAITON_FN_TIER_LEND_ACT=1')):
         with pytest.raises(SystemExit, match='every expert is in VRAM'):

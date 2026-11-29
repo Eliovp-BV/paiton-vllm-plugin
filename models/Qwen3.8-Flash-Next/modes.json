@@ -1575,6 +1575,7 @@
           "PAITON_FN_PF_RS_LL": "1",
           "PAITON_TP_COLLECTIVE_PATH": "/opt/paiton/runtime/tp-collective-k5/tp_collective.so",
           "PAITON_FN_MIXERS_PATH": "/opt/paiton/runtime/fn-mixers-k5/fn_mixers.so",
+          "PAITON_FN_RUNTIME_DIR": "/opt/paiton/runtime-k5",
           "PAITON_FN_QSA_DENSE": "1",
           "PAITON_FN_SPEC_K": "4,3,3,3,3,3,3,3",
           "PAITON_FN_SPEC_HOST": "0.9,0.9"
