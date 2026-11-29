@@ -17,7 +17,7 @@ import os
 
 import torch
 
-from . import native_ops
+from . import experts_native, native_attention, native_ops
 from .experts_native import _WeightsTable
 from .native_attention import KV, NativeAttention, _int32, _Layer
 
@@ -99,6 +99,19 @@ def _library():
     return _lib
 
 
+def limit_requests(lib, handle, requests: int) -> None:
+    """Tells a sequencer that has the entry how many requests a step can hold (vLLM's max_num_seqs): its workspace
+    then keeps the 8 attention parts only for the short rows that many requests can send, and one part for prompt
+    rows (0.10 GiB less at 2,048 rows, 0.51 at 6,144). Without the call it sizes every row for 8 parts, as before."""
+    limit = getattr(lib, "PaitonInkling2StepMaxRequests", None)  # ctypes: None when the library has no such symbol
+    if limit is None or requests <= 0:
+        return
+    limit.argtypes, limit.restype = [_P, C.c_int], C.c_int
+    rc = limit(handle, requests)
+    if rc != 0:
+        raise RuntimeError(f"PaitonInkling2StepMaxRequests({requests}) failed with HIP error {rc}")
+
+
 class NativeStep:
     """The sequencer of one loaded `Inkling2LoopModel`. Built at the first
     forward (vLLM's profile run): the weights are on the card by then. The
@@ -159,6 +172,7 @@ class NativeStep:
             "PAITON_INK2_OPS_SO", "PAITON_INK2_MOE_SO", "PAITON_INK2_ATTN_SO")), C.byref(self.handle))
         if rc != 0:
             raise RuntimeError(f"PaitonInkling2StepPrepare failed with HIP error {rc}")
+        limit_requests(lib, self.handle, getattr(model, "max_requests", 0))  # before any workspace size is asked
         self.moe_flags, self.attn_flags = model.layers[0].mlp.experts.flags, model.layers[0].attn.native.flags
         self.workspace = torch.empty(0, dtype=torch.uint8)
         self.visits = None
@@ -327,7 +341,28 @@ def forward(model, input_ids, positions, inputs_embeds):
 LAZY_STEP_ROWS = 512
 
 
-def reserve_after_loop(model, positions):
+def loop_rows(model, positions):
+    """How many rows of a forward the Python loop runs: None (all), or the first LAZY_STEP_ROWS of a dummy run (no
+    metadata: vLLM's profile run, whose output nobody reads) when the sequencer serves. vLLM sizes the cache from the
+    profile run's peak. The loop's peak for a large step must stay under what serving holds after it (the sequencer's
+    workspace on top of the weights): 512 rows peak 0.42 GiB above the loop's start, the 2,048-row workspace is
+    1.0 to 1.26 GiB (measured 29 Nov 2026). 512 rows is the profile run of the default launch."""
+    from vllm.forward_context import get_forward_context
+
+    if positions.shape[0] <= LAZY_STEP_ROWS or getattr(model, "_native_step", None) is None \
+            or getattr(model, "tap", None) is not None or isinstance(get_forward_context().attn_metadata, dict):
+        return None
+    return LAZY_STEP_ROWS
+
+
+def pad_rows(out, rows: int):
+    """The output of a dummy run of `rows` rows from the loop's output for its first rows: zeros below."""
+    def pad(x):
+        return x if x.shape[0] >= rows else torch.cat([x, x.new_zeros(rows - x.shape[0], *x.shape[1:])])
+    return (pad(out[0]), [pad(aux) for aux in out[1]]) if isinstance(out, tuple) else pad(out)
+
+
+def reserve_after_loop(model, positions, visual=None):
     """After a Python-loop forward (vLLM's profile run) with steps above LAZY_STEP_ROWS: reserve the workspace of the
     worst step now, once the loop has freed its activations, so the peak vLLM sizes the cache from is the larger of the
     two and not their sum. Serving runs only the sequencer (a --fast build died growing it to 1.23 GiB at 2,030 rows;
@@ -335,4 +370,13 @@ def reserve_after_loop(model, positions):
     step = getattr(model, "_native_step", None)
     rows = getattr(model, "max_step_rows", 0)
     if step is not None and rows > LAZY_STEP_ROWS:
+        # The loop's own workspaces (experts, attention) are dead from here on: serving runs the sequencer, which holds
+        # both inside its workspace. Left allocated they lie under it in the peak vLLM sizes the cache from (0.70 GiB
+        # at 2,048 rows, 1.62 GiB at 6,144; 28 Nov 2026).
+        experts_native._workspace.clear()
+        native_attention._workspace.clear()
+        # The native image encoder: the step's workspace is its scratch from here on. Not with the MoE library's
+        # one-launch chain (flag 2048 of PAITON_INK2_MOE_FLAGS, set by no launcher): it keeps control words there.
+        if hasattr(visual, "_step") and not step.moe_flags & 2048:
+            visual._workspace, visual._step = None, step
         step.reserve(max(positions.shape[0], rows), positions.device, worst=True)

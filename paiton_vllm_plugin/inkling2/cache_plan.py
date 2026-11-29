@@ -3,7 +3,8 @@
 
 Only the 8 full-attention visits (layers 5, 11, 17, 23; 11 and 17 run three
 times) keep keys and values for the whole context. The 40 window visits stop at
-1,024 tokens and the 48 conv states at 4 tokens, plus the tokens in flight.
+1,024 tokens plus the tokens in flight. The 48 conv states hold the last tokens
+of a step and the resume points vLLM can hash (`conv_blocks`).
 The drafter adds two window layers and one full layer (whole context, or a
 window with PAITON_INK2_DRAFT_WINDOW). A DFlash2 draft (`drafter="dflash2"`)
 adds a bucket of its own: five layers with a 2,048-token window and three
@@ -29,10 +30,28 @@ CONV_BYTES = 8 * 1024 * 2  # conv state of one visit and token (832 values padde
 FULL_BYTES = {"bf16": KV_BYTES, "fp8": 2048, "kv4": 1056}
 PER_CONTEXT_TOKEN = FULL_VISITS * KV_BYTES  # 32,768 (bf16, no drafter)
 WINDOW, CONV_WINDOW, BLOCK = 1024, 4, 16
+KEEP_TOKENS = 64  # the conv states keep a resume point at every multiple of this: vLLM's hit alignment with the kv4 cache
+CHECK_FLIGHT = 64  # shortcut: tokens of check steps in flight that the pool size counts (two steps of 31 drafts); raise it with longer drafts
 
 
 def _cdiv(a: int, b: int) -> int:
     return -(-a // b)
+
+
+def conv_blocks(flight: int, window: int = CONV_WINDOW, block: int = CONV_WINDOW, extra: int = 0,
+                retention: int | None = 0) -> int:
+    """Pool blocks the conv state of one running request holds at most (`amd/conv_state.ConvTailManager`): its resume
+    points among the tokens in flight (two blocks each with a draft model), the last tokens of three steps (two in
+    flight; the one before them is freed a step late), and every block of check steps and draft slots. Resume
+    points by vLLM's `prefix_cache_retention_interval`: 0 (its default, what the launcher starts) = the two replay
+    boundaries and a shared-prefix junction; an interval = one more per interval; None (dense) = one per KEEP_TOKENS.
+    Never more than vLLM's rule for a window."""
+    reach = window - 1 + extra
+    point = _cdiv(reach, block) + 1
+    segment = KEEP_TOKENS if retention is None else retention
+    points = ((_cdiv(reach + flight, segment) + 1) * point if segment else 0) + (0 if retention is None else 3 * point)
+    check = _cdiv(reach + min(flight, CHECK_FLIGHT), block) + 1
+    return min(points + 3 * point + check, _cdiv(reach + flight, block) + 1)
 
 
 def _buckets(kv: str, drafter: bool, draft_window: int | None):
@@ -72,14 +91,16 @@ def plan(kv: str = "bf16", drafter: bool | str = False, draft_window: int | None
         groups += n
         if window is None:
             per_token += n * group * page / block
+        elif window == CONV_WINDOW:
+            fixed_blocks += n * conv_blocks(flight, window, block)
         else:
             fixed_blocks += n * (_cdiv(window - 1 + flight, block) + 1)
     return per_token, fixed_blocks * group * page, groups, group * page
 
 
 def fixed_bytes(batched_tokens: int, concurrent_batches: int = 2, **kw) -> int:
-    """Bytes one running request needs whatever its context: window caches and conv states, including the tokens
-    in flight."""
+    """Bytes one running request needs whatever its context: window caches including the tokens in flight, and
+    conv states."""
     return plan(batched_tokens=batched_tokens, concurrent_batches=concurrent_batches, **kw)[1]
 
 

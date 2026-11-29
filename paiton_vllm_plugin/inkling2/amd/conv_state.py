@@ -11,6 +11,10 @@ per-token metadata with Paiton's native operator library (`native_ops`).
 Layout of the cache tensor vLLM binds to `kv_cache`: bf16
 `(blocks, 8 heads, 4 tokens, 1024)`; every head packs the K, V, attention-output
 and MLP-output streams at `stream_ranges`.
+
+`ConvTailSpec` and `ConvTailManager` (ours, registered with vLLM's
+`KVCacheSpecRegistry`) keep the layout and change which blocks of a prompt
+step are backed by memory.
 """
 
 from dataclasses import dataclass
@@ -29,10 +33,12 @@ from vllm.v1.attention.backend import (
     AttentionMetadataBuilder,
     CommonAttentionMetadata,
 )
+from vllm.utils.math_utils import cdiv
 from vllm.v1.core.single_type_kv_cache_manager import SlidingWindowManager
 from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheSpec, SlidingWindowSpec
 from vllm.v1.kv_cache_spec_registry import KVCacheSpecRegistry
 
+from ..cache_plan import KEEP_TOKENS, conv_blocks
 from . import native_ops
 
 
@@ -78,6 +84,174 @@ class ConvStateManager(SlidingWindowManager):
 # receives the spec has the manager too.
 KVCacheSpecRegistry._ensure_registered()
 KVCacheSpecRegistry.register(ConvStateSpec, ConvStateManager)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ConvTailSpec(ConvStateSpec):
+    """The conv-state cache under ConvTailManager: the pool is sized for the blocks that manager holds, not for
+    every token in flight (786 KB a token over the 48 states). `retention_interval` is vLLM's
+    `prefix_cache_retention_interval` (0, its default: checkpoints only at the replay boundaries and a shared-prefix
+    junction; None: dense): the manager keeps a resume point only where vLLM can hash one, and this bound counts them."""
+
+    retention_interval: int | None = 0
+
+    def max_admission_blocks_per_request(self, max_in_flight_tokens: int, max_model_len: int) -> int:
+        return min(conv_blocks(max_in_flight_tokens, self.sliding_window, self.block_size, self.extra_retained_tokens,
+                               self.retention_interval if SPARSE else None),
+                   super().max_admission_blocks_per_request(max_in_flight_tokens, max_model_len))
+
+
+# request -> the positions vLLM keeps a tail at whatever the retention interval: what its cache_blocks passes to
+# reachable_block_mask as reachable_boundaries (the replay boundaries of the prompt and a shared-prefix junction)
+REACH: dict[str, list[int]] = {}
+
+
+def _note_reach() -> bool:
+    """Wraps KVCacheManager.allocate_slots so that ConvTailManager knows a request's boundaries when it allocates: a
+    single-type manager is handed no request there, only in cache_blocks, which runs after the step's blocks are
+    placed. False when this vLLM has no such entry: the manager then keeps a tail at every KEEP_TOKENS boundary, as
+    under dense retention, and the spec sizes the pool for that."""
+    try:
+        from vllm.v1.core.kv_cache_coordinator import replay_boundaries
+        from vllm.v1.core.kv_cache_manager import KVCacheManager
+        original = KVCacheManager.allocate_slots
+    except (ImportError, AttributeError):
+        return False
+    if getattr(original, "_paiton_conv_tail", False):
+        return True
+
+    def allocate_slots(self, request, *args, **kwargs):
+        c = self.coordinator
+        if len(REACH) > 65536:  # nothing pops an entry when no conv-tail cache is served: lost hits at worst
+            REACH.clear()
+        REACH[request.request_id] = [
+            *replay_boundaries(request.num_prompt_tokens, c.scheduler_block_size,
+                               use_eagle=bool(getattr(c, "eagle_group_ids", ()))),
+            *([request.shared_prefix_boundary] if request.shared_prefix_boundary else [])]
+        return original(self, request, *args, **kwargs)
+
+    allocate_slots._paiton_conv_tail = True
+    KVCacheManager.allocate_slots = allocate_slots
+    return True
+
+
+SPARSE = _note_reach()
+
+
+class ConvTailManager(ConvStateManager):
+    """ConvStateManager that leaves the null block where nothing can read the conv state.
+
+    A step takes the taps of its own tokens from its input (short_conv in native/inkling2_ops reads the cache only
+    for tokens before the step's first row), and remove_skipped_blocks frees every block below the window once the
+    step is done. So most blocks of a prompt step are written and never read. This manager gives a step real blocks
+    only (a) from its last tokens on: the next step's taps, and the draft slots, where a rejected draft moves the
+    end back, and (b) where vLLM can hash a block: the tail before every boundary a cache hit can end on. With a
+    retention interval (0 is vLLM's default) that is vLLM's own reachable_block_mask with the arguments its
+    cache_blocks passes: one tail per interval, and one at the replay boundaries and a shared-prefix junction
+    (REACH). With dense retention (None) it is a tail at each KEEP_TOKENS boundary: with the kv4 cache a later
+    request resumes where it does with vLLM's own manager, with a 16-token hit alignment (bf16 and fp8 caches) up
+    to 48 tokens earlier. The other tokens' rows land in the null block, as they do for blocks that left the window.
+    """
+
+    def __init__(self, kv_cache_spec: SlidingWindowSpec, **kwargs) -> None:
+        super().__init__(kv_cache_spec, **kwargs)
+        self._freed_to: dict[str, int] = {}  # request -> block index below which remove_skipped_blocks is done
+
+    def _point(self) -> tuple[int, int, int]:
+        """(blocks between resume points, blocks one point holds, its shift): reachable_block_mask's dense tails."""
+        need = self._contiguous_blocks_for_hit(self.sliding_window, self.block_size, self.use_eagle)
+        align = self.cache_hit_alignment_tokens or 1
+        return cdiv(KEEP_TOKENS, align) * align // self.block_size, need, 1 if self.use_eagle else 0
+
+    def _points_below(self, n: int) -> int:
+        """Blocks with an index below n that hold a resume point."""
+        per, need, shift = self._point()
+        if need >= per:  # vLLM hashes every block then
+            return n
+        m = max(n - shift, 0)
+        return m // per * need + max(0, m % per - (per - need))
+
+    def _first_dense(self, num_tokens_main_model: int) -> int:
+        """First block index from which a step holds every block: what the step after it can read as taps."""
+        return self.get_num_skipped_tokens(num_tokens_main_model) // self.block_size
+
+    def _points(self, request_id: str, start: int, end: int) -> list[bool]:
+        """Which of the blocks start..end hold a resume point of this request."""
+        retention = self.kv_cache_spec.retention_interval if SPARSE else None
+        if retention is None:
+            return [self._points_below(i + 1) > self._points_below(i) for i in range(start, end)]
+        mask = self.reachable_block_mask(
+            start_block=start, end_block=end, alignment_tokens=self.cache_hit_alignment_tokens,
+            kv_cache_spec=self.kv_cache_spec, use_eagle=self.use_eagle, retention_interval=retention,
+            reachable_boundaries=REACH.get(request_id, ()), dcp_world_size=self.dcp_world_size)
+        # None: vLLM hashes every block (no hit alignment). The bound counts no such case, so no point is kept.
+        return [False] * (end - start) if mask is None else mask
+
+    def _real(self, request_id: str, start: int, end: int, first_dense: int) -> list[bool]:
+        return [i >= first_dense or point for i, point in zip(range(start, end), self._points(request_id, start, end))]
+
+    def get_num_blocks_to_allocate(self, request_id, num_tokens, new_computed_blocks, total_computed_tokens,
+                                   num_local_computed_tokens, num_tokens_main_model, apply_admission_cap=False,
+                                   prefill_end=0) -> int:
+        # The dense count without the cap, less the null blocks allocate_new_blocks places from the index the base
+        # class starts at. The cap (full-sequence admission) is this manager's own bound: blocks are freed as the
+        # prompt advances, so a long prompt never holds its whole count.
+        if self._waits(new_computed_blocks):
+            return self.block_pool.num_gpu_blocks + 1
+        n = super().get_num_blocks_to_allocate(request_id, num_tokens, new_computed_blocks, total_computed_tokens,
+                                               num_local_computed_tokens, num_tokens_main_model, False, prefill_end)
+        have = len(self.req_to_blocks.get(request_id, ()))
+        if request_id in self.num_cached_block:
+            start = have
+        else:
+            start = max(self.get_num_skipped_tokens(total_computed_tokens) // self.block_size,
+                        have + len(new_computed_blocks))
+        end = min(cdiv(num_tokens, self.block_size), self._first_dense(num_tokens_main_model))
+        if end > start:
+            n -= (end - start) - sum(self._points(request_id, start, end))
+        if apply_admission_cap and self.max_admission_blocks_per_request is not None:
+            n = min(n, self.max_admission_blocks_per_request)
+        return n
+
+    def allocate_new_blocks(self, request_id, num_tokens, num_tokens_main_model):
+        blocks = self.req_to_blocks[request_id]
+        required = cdiv(num_tokens, self.block_size)
+        first_dense = self._first_dense(num_tokens_main_model)
+        if len(blocks) >= min(required, first_dense):  # no null block to place: check steps, short steps
+            return super().allocate_new_blocks(request_id, num_tokens, num_tokens_main_model)
+        assert request_id not in self._partial_hit_reqs, "the conv state has no partial hits"
+        real = self._real(request_id, len(blocks), required, first_dense)
+        fresh = iter(self.block_pool.get_new_blocks(sum(real)))
+        # The null blocks are returned too: the worker appends what it gets to the request's row.
+        new = [next(fresh) if r else self._null_block for r in real]
+        blocks.extend(new)
+        if self._record_new_block_ids:
+            self.new_block_ids.extend(b.block_id for b in new if not b.is_null)
+        return new
+
+    def remove_skipped_blocks(self, request_id, processed_computed_tokens, num_prompt_tokens=None) -> None:
+        # The base class walks down from the window and stops at the first null block; here null blocks lie between
+        # real ones, so every index is visited once, from where the last call stopped.
+        blocks = self.req_to_blocks.get(request_id)
+        if not blocks:
+            return
+        end = min(self.get_num_skipped_tokens(processed_computed_tokens) // self.block_size, len(blocks))
+        start = self._freed_to.get(request_id, 0)
+        if end <= start:
+            return
+        freed = [b for b in reversed(blocks[start:end]) if not b.is_null]
+        blocks[start:end] = [self._null_block] * (end - start)
+        self._freed_to[request_id] = end
+        if freed:
+            self.block_pool.free_blocks(freed)
+
+    def pop_blocks_for_free(self, request_id):
+        self._freed_to.pop(request_id, None)
+        REACH.pop(request_id, None)
+        return super().pop_blocks_for_free(request_id)
+
+
+KVCacheSpecRegistry.register(ConvTailSpec, ConvTailManager)
 
 
 @dataclass
@@ -211,11 +385,12 @@ class InklingConvState(nn.Module, AttentionLayerBase):
         return NativeSconvBackend
 
     def get_kv_cache_spec(self, vllm_config: VllmConfig) -> KVCacheSpec:
-        return ConvStateSpec(
+        return ConvTailSpec(
             block_size=self.block_size,
             num_kv_heads=self.num_kv_heads,
             head_size=self.head_size,
             head_size_v=0,  # all four streams are packed into head_size
             dtype=self._dtype,
             sliding_window=self.sliding_window,
+            retention_interval=vllm_config.cache_config.prefix_cache_retention_interval,
         )

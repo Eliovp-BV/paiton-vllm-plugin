@@ -99,6 +99,70 @@ class StepWorkspace(unittest.TestCase):
         self.assertIsNone(self.run_forward(m, 513))
         self.assertEqual(m._native_step.workspace.numel(), 513 * ROW_BYTES + native_step.WORKSPACE_MARGIN)
 
+    def test_profile_run_frees_the_loops_workspaces(self):
+        loop = (native_step.experts_native._workspace, native_step.native_attention._workspace)
+        for w in loop:
+            w['cpu'] = torch.empty(8, dtype=torch.uint8)  # what the Python loop leaves behind
+        self.addCleanup(lambda: [w.clear() for w in loop])
+        self.assertIsNone(self.run_forward(model(bound=False, max_step_rows=native_step.LAZY_STEP_ROWS), 512))
+        self.assertTrue(all(loop))  # the default chunk: as before
+        self.assertIsNone(self.run_forward(model(bound=False), 2048))
+        self.assertFalse(any(loop))  # dead once the sequencer serves: not under its workspace in the peak
+
+    def test_profile_run_sends_the_loop_a_default_sized_step(self):
+        lazy = native_step.LAZY_STEP_ROWS
+        m = model(bound=False)
+        self.assertIsNone(native_step.loop_rows(m, torch.arange(2048)))  # no sequencer (yet): the loop serves
+        self.assertIsNone(self.run_forward(m, 2048))
+        self.assertEqual(native_step.loop_rows(m, torch.arange(2048)), lazy)
+        self.assertIsNone(native_step.loop_rows(m, torch.arange(lazy)))  # the default launch: as before
+        self.context.attn_metadata = {}  # a served forward that fell to the loop keeps every row
+        self.assertIsNone(native_step.loop_rows(m, torch.arange(2048)))
+        m.tap = []
+        self.context.attn_metadata = None
+        self.assertIsNone(native_step.loop_rows(m, torch.arange(2048)))  # bring-up taps want the whole forward
+        hidden, aux = torch.ones(lazy, 3), [torch.ones(lazy, 2)]
+        padded = native_step.pad_rows((hidden, aux), 2048)
+        self.assertEqual((padded[0].shape, padded[1][0].shape), ((2048, 3), (2048, 2)))
+        self.assertEqual((float(padded[0][:lazy].sum()), float(padded[0][lazy:].sum())), (3.0 * lazy, 0.0))
+        self.assertIs(native_step.pad_rows(hidden, lazy), hidden)
+
+    def test_profile_run_hands_the_image_encoder_the_steps_workspace(self):
+        from paiton_vllm_plugin.inkling2.amd.native_vision import Inkling2NativeVision
+
+        scratch, cpu = Inkling2NativeVision._scratch, torch.device('cpu')
+        own = torch.empty(8, dtype=torch.uint8)
+        visual = SimpleNamespace(_workspace=own, _step=None)  # after the image of vLLM's profile run
+        m = model(bound=False, max_step_rows=native_step.LAZY_STEP_ROWS)
+        self.assertIsNone(native_step.forward(m, torch.zeros(512, dtype=torch.int64), torch.arange(512), None))
+        native_step.reserve_after_loop(m, torch.arange(512), visual)
+        self.assertIs(scratch(visual, 8, cpu), own)  # the default chunk: as before
+        m = model(bound=False)
+        self.assertIsNone(native_step.forward(m, torch.zeros(2048, dtype=torch.int64), torch.arange(2048), None))
+        native_step.reserve_after_loop(m, torch.arange(2048), visual)
+        step = m._native_step.workspace
+        self.assertIsNone(visual._workspace)  # one buffer in the peak, not two
+        self.assertIs(scratch(visual, 8, cpu), step)
+        self.assertIsNone(visual._workspace)
+        larger = scratch(visual, step.numel() + 1, cpu)  # an image that needs more than the step: its own, kept
+        self.assertEqual((larger.numel(), visual._workspace is larger), (step.numel() + 1, True))
+        self.assertIs(scratch(visual, 8, cpu), larger)
+        native_step.reserve_after_loop(m, torch.arange(2048), None)  # no images served: nothing to hand over
+        m._native_step.moe_flags, kept = 2048, SimpleNamespace(_workspace=own, _step=None)
+        native_step.reserve_after_loop(m, torch.arange(2048), kept)  # the MoE chain keeps state in the workspace
+        self.assertIs(scratch(kept, 8, cpu), own)
+
+    def test_request_limit_goes_to_a_library_that_takes_it(self):
+        seen = []
+        entry = lambda handle, requests: seen.append((handle, requests)) or 0
+        native_step.limit_requests(SimpleNamespace(), 7, 4)  # pf2's library: no entry, no call
+        native_step.limit_requests(SimpleNamespace(PaitonInkling2StepMaxRequests=entry), 7, 0)  # no limit known
+        self.assertEqual(seen, [])
+        native_step.limit_requests(SimpleNamespace(PaitonInkling2StepMaxRequests=entry), 7, 4)
+        self.assertEqual(seen, [(7, 4)])
+        with self.assertRaises(RuntimeError):
+            native_step.limit_requests(SimpleNamespace(PaitonInkling2StepMaxRequests=lambda handle, requests: 1), 7, 4)
+
     def test_forward_grows_through_reserve(self):
         step = native_step.NativeStep(None)
         step.reserve(100, 'cpu')  # a step's own size (forward), no margin
