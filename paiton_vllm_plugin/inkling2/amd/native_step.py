@@ -13,6 +13,7 @@ the bring-up checks): the caller then runs the Python loop.
 """
 
 import ctypes as C
+import logging
 import os
 
 import torch
@@ -20,6 +21,10 @@ import torch
 from . import experts_native, native_attention, native_ops
 from .experts_native import _WeightsTable
 from .native_attention import KV, NativeAttention, _int32, _Layer
+
+# One line per allocation of the step workspace or of the image encoder's own scratch, none per step: a memory gate
+# greps "[paiton.workspace]" after the ready line. Under "vllm": printed by vLLM's log handler.
+logger = logging.getLogger("vllm.paiton.inkling2.workspace")
 
 BF16, F32 = torch.bfloat16, torch.float32
 # 1: one attention call per decode visit; 2: the operator library's fused launches; 4: in a forward of more than
@@ -195,6 +200,8 @@ class NativeStep:
         else:
             need = lib.PaitonInkling2StepWorkspaceBytes(self.handle, tokens, self.moe_flags)
         if self.workspace.numel() < need:
+            logger.info("[paiton.workspace] step workspace %d -> %d bytes for %d rows%s", self.workspace.numel(), need,
+                        tokens, " (the largest step)" if worst else "")
             self.workspace = torch.empty(need, dtype=torch.uint8, device=device)
 
     def bind(self, model) -> None:
