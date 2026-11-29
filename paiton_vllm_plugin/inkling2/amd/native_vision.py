@@ -10,6 +10,7 @@ upstream operator module and no PyTorch operator is used here.
 """
 
 import ctypes as C
+import logging
 import os
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -166,6 +167,9 @@ class Inkling2NativeVision(nn.Module):
         shared = getattr(self._step, "workspace", None)
         if shared is not None and shared.numel() >= need and shared.device == device:
             return shared
+        logging.getLogger("vllm.paiton.inkling2.workspace").info(  # native_step's logger: one line per allocation
+            "[paiton.workspace] image scratch %d -> %d bytes of its own (step workspace %d bytes)",
+            0 if self._workspace is None else self._workspace.numel(), need, 0 if shared is None else shared.numel())
         self._workspace = torch.empty(need, dtype=torch.uint8, device=device)
         return self._workspace
 

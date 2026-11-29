@@ -144,7 +144,11 @@ class StepWorkspace(unittest.TestCase):
         self.assertIsNone(visual._workspace)  # one buffer in the peak, not two
         self.assertIs(scratch(visual, 8, cpu), step)
         self.assertIsNone(visual._workspace)
-        larger = scratch(visual, step.numel() + 1, cpu)  # an image that needs more than the step: its own, kept
+        with self.assertLogs(native_step.logger, 'INFO') as log:  # its own buffer: one line, then none
+            larger = scratch(visual, step.numel() + 1, cpu)  # an image that needs more than the step: its own, kept
+            self.assertIs(scratch(visual, 8, cpu), larger)
+        self.assertEqual(log.output, [f'INFO:vllm.paiton.inkling2.workspace:[paiton.workspace] image scratch 0 -> '
+                                      f'{step.numel() + 1} bytes of its own (step workspace {step.numel()} bytes)'])
         self.assertEqual((larger.numel(), visual._workspace is larger), (step.numel() + 1, True))
         self.assertIs(scratch(visual, 8, cpu), larger)
         native_step.reserve_after_loop(m, torch.arange(2048), None)  # no images served: nothing to hand over
@@ -165,12 +169,17 @@ class StepWorkspace(unittest.TestCase):
 
     def test_forward_grows_through_reserve(self):
         step = native_step.NativeStep(None)
-        step.reserve(100, 'cpu')  # a step's own size (forward), no margin
-        self.assertEqual(step.workspace.numel(), 100 * ROW_BYTES)
-        step.reserve(50, 'cpu')
-        self.assertEqual(step.workspace.numel(), 100 * ROW_BYTES)
-        step.reserve(1039, 'cpu', worst=True)
-        self.assertEqual(step.workspace.numel(), 3_039 * ROW_BYTES + native_step.WORKSPACE_MARGIN)
+        with self.assertLogs(native_step.logger, 'INFO') as log:  # one line per growth, none for a step that fits
+            step.reserve(100, 'cpu')  # a step's own size (forward), no margin
+            self.assertEqual(step.workspace.numel(), 100 * ROW_BYTES)
+            step.reserve(50, 'cpu')
+            self.assertEqual(step.workspace.numel(), 100 * ROW_BYTES)
+            step.reserve(1039, 'cpu', worst=True)
+            self.assertEqual(step.workspace.numel(), 3_039 * ROW_BYTES + native_step.WORKSPACE_MARGIN)
+            step.reserve(1039, 'cpu', worst=True)
+        self.assertEqual([line.split('] ', 1)[1] for line in log.output], [
+            f'step workspace 0 -> {100 * ROW_BYTES} bytes for 100 rows',
+            f'step workspace {100 * ROW_BYTES} -> {WORST} bytes for 1039 rows (the largest step)'])
 
 
 if __name__ == '__main__':
