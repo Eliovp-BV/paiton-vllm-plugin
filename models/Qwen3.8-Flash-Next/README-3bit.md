@@ -4,7 +4,7 @@
 weights: [EliovpAI/Qwen3.8-Flash-Next-W3A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-Flash-Next-W3A8-Paiton-RDNA4)
 
 [Qwen/Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) with mixed 3-bit experts. Everything runs from VRAM:
-**258.7 tok/s** for a single request and 687.5 tok/s at 8 requests with `--fn-worker native` (216 / 565 tok/s on the
+**287.2 tok/s** for a single request and 712.2 tok/s at 8 requests with `--fn-worker native` (216 / 565 tok/s on the
 torch-worker default).
 
 It is served by vLLM 0.29 on ROCm 10 with tensor parallel 2 and the Paiton plugin (native grouped MoE, native
@@ -59,7 +59,9 @@ Network, API key, stopping and troubleshooting: [overview](README.md#use-the-ser
   about 120 GiB of RAM or more), which removes the occasional memory pauses under load and costs ~1 GiB VRAM in decode.
 - Disk: about 116 GB for the weights; the image of the torch modes is 41 GB: `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261010-r2`
   @ `sha256:ea84a147c6dd44f47a41836ace6b39864fab940095c4c0ba13e82537dd9e2a4b` (pinned in modes.json; the launcher pulls it by digest).
-  `--fn-worker native` runs `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @ `sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c` instead.
+  `--fn-worker native` runs `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261129-k5-v1` @ `sha256:1dbfaba0c47c7795b0569eb9510bf767366b891237eaee475f5bb908096c4ae2` instead
+  (the 7 November image plus one layer of about 7.6 GB). `--fn-worker native --prefix-caching` stays on the 7 November image,
+  `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @ `sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c`.
 - Native worker: about 60 GiB of free GTT for the host tables (about 128 GB of RAM or more at the default GTT limit); without it
   the launcher stops with the reason. Native prefix caching: `--prefix-caching` keeps speculative decoding where that GTT is free
   (tested as 200 and 128 GiB hosts, RAM prefix tier 16 GiB per GPU, about 89 GiB of host RAM in use with the tier); below it the launcher
@@ -69,23 +71,43 @@ Network, API key, stopping and troubleshooting: [overview](README.md#use-the-ser
 
 ## Native worker (opt-in)
 
-`--mode decode --fn-worker native` serves `--mode decode`'s configuration (98,304-token window, MTP depth 3) through the native
-Paiton worker, with a KV cache of about 551K tokens (about 112K on the torch default).
+`--mode decode --fn-worker native` serves `--mode decode`'s 98,304-token window with speculative decoding through the native
+Paiton worker, with a KV cache of about 542K tokens (5.5 contexts of 98,304 tokens; about 112K on the torch default).
 
-| `--mode decode --fn-worker native`, new 3-bit weights, 24 Oct | Distilled drafter B4gh5-mtpft (default) |
+Drafts per step (host-picked draft depth):
+
+| Requests running | Temperature | Drafts per step |
+|---|---|---:|
+| One | 0 | 4 (it was 3) |
+| One | above 0 | 3 to 5 |
+| Two or more in the batch | any | 3, as before |
+
+Above temperature 0 the host reads the drafter's probabilities while the step runs. It asks for the 4th draft when the
+product of the first two drafts' probabilities is at least 0.9, and for the 5th when the product of the first three is at least
+0.9. The model checks every draft before it is sent: a wrong draft costs time, never a wrong token.
+`--native-env PAITON_FN_SPEC_HOST=0` switches the host-picked depth off (4 drafts at any temperature).
+
+The drafter of this mode is D3s: the published drafter's architecture and formats, retrained on the served 3-bit model. It
+ships inside the image, so there is no new weights download.
+
+| `--mode decode --fn-worker native`, 29 Nov, mean of two runs | Drafter D3s (default) |
 |---|---:|
-| Weighted single-stream decode | 258.7 tok/s |
+| Weighted single-stream decode | 287.2 tok/s |
 | TTFT p50, short prompts | 56 ms |
-| Prefill, 64K-token prompt (in this mode) | 8,433 tok/s |
-| Eight concurrent requests, aggregate | 687.5 tok/s |
-| Four concurrent requests, aggregate | 532.6 tok/s |
+| Prefill, 64K-token prompt (in this mode) | 8,392 tok/s |
+| Eight concurrent requests, aggregate | 712.2 tok/s |
+| Four concurrent requests, aggregate | 552.5 tok/s |
 
-`--drafter stock` uses the checkpoint's own drafter (slower). All speed tables: [BENCHMARKS.md](BENCHMARKS.md).
+`--drafter stock` still loads the checkpoint's own drafter in this mode. It passed a load and identity check
+(16 of 16 single requests at temperature 0 gave the previous release's token ids); its speed was not measured in this release. All speed tables, the comparison with the previous release
+and the output checks: [BENCHMARKS.md](BENCHMARKS.md#release-20261129).
 
 No image input, request-API limits (no logprobs, structured outputs, penalties, ...) and the host requirement (about 60 GiB of free
-GTT): [overview](README.md#native-worker-opt-in). From 20261024 on, every native mode runs
-`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @ `sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c` (the 20261017-r1 image plus
-the prefix-caching layers; this mode's executor and files are unchanged).
+GTT): [overview](README.md#native-worker-opt-in). This mode runs
+`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261129-k5-v1` @ `sha256:1dbfaba0c47c7795b0569eb9510bf767366b891237eaee475f5bb908096c4ae2`: the 7 November
+image (`...-20261107-hib-v1`) plus one layer of about 7.6 GB with a new native executor, new builds of three kernel libraries (TP
+collective, sequence mixers, grouped MoE) and the drafter D3s. No file of the 7 November image is changed, and a host that has
+it pulls only the new layer.
 
 ### Prefix caching on the native worker
 
@@ -107,7 +129,7 @@ Speed without prefix hits (BetterBench standard profile):
 | `3bit-long-cache-mtp-native`, `--native-kv-tier off` | 252.5 tok/s | 637.0 tok/s | 8,387 tok/s |
 | `3bit-cache-native` | 101.0 tok/s | 403.4 tok/s | 8,731 tok/s |
 | `3bit-long-cache-native` | 100.5 tok/s | 401.5 tok/s | 8,725 tok/s |
-| For comparison: `--mode decode --fn-worker native` with speculative decoding, no prefix caching | 272.5 tok/s | 685.4 tok/s | 8,392 tok/s |
+| For comparison: `--mode decode --fn-worker native` with speculative decoding, no prefix caching (29 Nov) | 287.2 tok/s | 712.2 tok/s | 8,392 tok/s |
 
 A repeated prompt, time to the first token:
 

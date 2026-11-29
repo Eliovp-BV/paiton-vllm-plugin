@@ -64,7 +64,7 @@ def test_upgrade_native_mode_uses_the_keyed_base(lf, monkeypatch, tmp_path, caps
     checkpoint(tmp_path / 'home' / 'paiton-models' / 'Qwen3.8-Flash-Next-W3A8')
     out = dry(lf, monkeypatch, tmp_path, capsys, '--fn-worker', 'native')
     keyed = f"Qwen3.8-Flash-Next-W3A8-{lf.COMMON['hf_revision'][:8]}"
-    assert f'{keyed}-b4gh5-mtpft' in out and 'can be deleted' in out
+    assert f'{keyed}-d3s' in out and 'can be deleted' in out
 
 
 def test_explicit_weights_with_other_sums_warns(lf, monkeypatch, tmp_path, capsys):
@@ -99,7 +99,7 @@ def test_release_name_check(lf, monkeypatch, tmp_path, capsys, rel, ok):
     assert ('expects the Qwen3.8-Flash-Next-W3A8-Paiton-RDNA4 weights' in out) is not ok
 
 
-ALIASED = [(['--mode', 'decode', '--fn-worker', 'native', '--drafter', 'stock'], 'fnexec/manifest-3bit-stock'),
+ALIASED = [(['--mode', 'decode', '--fn-worker', 'native', '--drafter', 'stock'], 'fnexec-k5/manifest-3bit-stock'),
            (['--mode', 'decode', '--fn-worker', 'native', '--prefix-caching', '--drafter', 'stock'], 'fnexec-pc/manifest-3bit-long-cache-mtp-native-stock'),
            (['--mode', '3bit-cache-native'], 'fnexec-pc/manifest-3bit-cache-native'),
            (['--mode', '3bit-long-cache-native'], 'fnexec-pc/manifest-3bit-long-cache-native'),
@@ -108,8 +108,10 @@ ALIASED = [(['--mode', 'decode', '--fn-worker', 'native', '--drafter', 'stock'],
 
 def aliased_checkpoint(lf, monkeypatch, tmp_path, body=b'{"name": "new"}'):
     w = checkpoint(tmp_path / 'new'); (w / 'manifest.json').write_bytes(body)
-    img = lf.COMMON['image_4bit_native']; sha = hashlib.sha256(body).hexdigest()
-    monkeypatch.setitem(img, 'fnexec_manifest_alias', {sha: dict(next(iter(img['fnexec_manifest_alias'].values())))})
+    sha = hashlib.sha256(body).hexdigest()
+    for key in ('image_4bit_native', 'image_3bit_native_k5'):   # k5 rc (29 Nov): --mode decode --fn-worker native runs its own image
+        img = lf.COMMON[key]
+        monkeypatch.setitem(img, 'fnexec_manifest_alias', {sha: dict(next(iter(img['fnexec_manifest_alias'].values())))})
     return w
 
 

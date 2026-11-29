@@ -4,8 +4,8 @@
 by vLLM 0.29 on ROCm 10 with tensor parallel 2 and the Paiton plugin. It is regular vLLM with the Paiton plugin and our
 own kernels, not a custom engine.
 
-There are two weight sets and one launcher. The 3-bit set is the fastest and sits entirely in VRAM: **258.7 tok/s** for
-one request and 687.5 tok/s for eight. The 4-bit set has the 16-bit model's task scores and keeps part of the experts
+There are two weight sets and one launcher. The 3-bit set is the fastest and sits entirely in VRAM: **287.2 tok/s** for
+one request and 712.2 tok/s for eight. The 4-bit set has the 16-bit model's task scores and keeps part of the experts
 in system RAM: 245.3 tok/s for one request. The 16-bit model itself (about 360 GB) does not fit on two R9700.
 
 From a checkout of this repository, the fastest mode starts with:
@@ -31,7 +31,7 @@ Every command starts with `bash models/Qwen3.8-Flash-Next/`.
 
 | I want … | Run | What I get | Host RAM |
 |---|---|---|---|
-| The fastest chat and code | `run-flashnext.sh --fn-worker native` | 3-bit, 258.7 tok/s for one request, 687.5 tok/s for 8, 98K-token window | 128 GB+ |
+| The fastest chat and code | `run-flashnext.sh --fn-worker native` | 3-bit, 287.2 tok/s for one request, 712.2 tok/s for 8, 98K-token window | 128 GB+ |
 | The most accurate answers | `run-flashnext-4bit.sh --fn-worker native` | 4-bit, 245.3 tok/s for one request, 566.7 tok/s for 8, 98K-token window | 196 GB+ |
 | Agents and coding tools (long conversations resent every turn) | `run-flashnext-4bit.sh --fn-worker native --prefix-caching` | 4-bit, 262K-token window; a repeated 200K-token prompt starts answering in 0.85 s instead of 33.62 s; 206.9 tok/s for one request | 196 GB+ |
 | Agents and coding tools on the 3-bit | `run-flashnext.sh --fn-worker native --prefix-caching` | 3-bit, 262K-token window with speculative decoding; a repeated 200K-token prompt in 0.68 s instead of 25.84 s; 215.2 tok/s for one request | 128 GB+ |
@@ -51,7 +51,7 @@ Without `--fn-worker native` every command serves the torch worker, as in the ea
 | GPUs | Two AMD Radeon AI PRO R9700 (32 GiB each) on a ROCm 10 host driver |
 | Docker | GPU device access: `/dev/kfd`, `/dev/dri`; groups `video`, `render` |
 | Python | `python3` 3.10 or newer and `pip install huggingface_hub`. The launcher downloads the weights and the base model's tokenizer files through it. |
-| Disk | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus the image: 41 GB for the 3-bit torch modes, about 56 GB for the 4-bit and every native mode |
+| Disk | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus the image: 41 GB for the 3-bit torch modes, about 56 GB for the 4-bit and every native mode (the 3-bit `--fn-worker native` image adds one layer of about 7.6 GB) |
 
 Host RAM per mode. The launcher checks it and stops with the reason; `--dry-run` prints it.
 
@@ -99,12 +99,21 @@ server, the scheduler and the KV cache manager. It is the fastest path.
 There is no automatic fallback: on a host that does not fit, the launcher stops and says why. There is no image input
 (`--vision` is torch-only).
 
-Every native mode runs one image, pinned and pulled by digest:
-`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @
-`sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c`. It is the 26 October image plus
-[session hibernation](#session-hibernation-extend-cache). Without `--extend-cache` every mode keeps the 26 October
+The images are pinned and pulled by digest. The 3-bit native mode (`run-flashnext.sh --fn-worker native`) runs its own
+image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261129-k5-v1` @
+`sha256:1dbfaba0c47c7795b0569eb9510bf767366b891237eaee475f5bb908096c4ae2`. It is the 7 November image plus one layer of about 7.6 GB, and a host that has the
+7 November image pulls only that layer. Every other native mode, the 3-bit with `--prefix-caching` included, keeps the
+7 November image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @
+`sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c`. That one is the 26 October image plus
+[session hibernation](#session-hibernation-extend-cache); without `--extend-cache` its modes keep the 26 October
 limits and sizing. KV profiles, drafters, repeatability and the opt-in decode interleave are in
 [BENCHMARKS.md](BENCHMARKS.md#native-worker-details).
+
+In the 3-bit native mode a single request drafts more tokens per step (host-picked draft depth). At temperature 0 it
+drafts 4 per step (it was 3). Above temperature 0 it drafts 3 to 5: the host reads the drafter's probabilities while
+the step runs and asks for a 4th or 5th draft when the earlier ones are likely enough. With two or more requests in the
+batch a step drafts 3, as before. The model checks every draft before it is sent: a wrong draft costs time, never a
+wrong token. `--native-env PAITON_FN_SPEC_HOST=0` switches the host-picked depth off (4 drafts at any temperature).
 
 ### Request-API limits
 
@@ -197,11 +206,12 @@ checks and the RAM tier as on a host with GIB of RAM.
 ## Speed
 
 BetterBench 0.6.0 standard profile on two R9700 through this launcher, unique prompts (no prefix-cache hits). Decode is
-weighted over eight prompt categories. Native rows: 24 Oct 2026, one run each.
+weighted over eight prompt categories. The 3-bit `--fn-worker native` row: 29 Nov 2026, mean of two runs
+([against the previous release](BENCHMARKS.md#release-20261129)). The other native rows: 24 Oct 2026, one run each.
 
 | Command | Decode, 1 request | 8 requests | Prefill, 64K prompt | Time to first token (p50) | Window |
 |---|---:|---:|---:|---:|---:|
-| 3-bit `--fn-worker native` | **258.7 tok/s** | **687.5 tok/s** | 8,433 tok/s | 56 ms | 98,304 |
+| 3-bit `--fn-worker native` | **287.2 tok/s** | **712.2 tok/s** | 8,392 tok/s | 56 ms | 98,304 |
 | 4-bit `--fn-worker native` | **245.3 tok/s** | **566.7 tok/s** | 7,788 tok/s | 65 ms | 98,304 |
 | 4-bit `--fn-worker native --prefix-caching` | 206.9 tok/s | 477.6 tok/s | 7,226 tok/s | 107 ms | 262,144 |
 | 3-bit `--fn-worker native --prefix-caching` | 215.2 tok/s | 620.1 tok/s | 8,352 tok/s | 84 ms | 262,144 |
@@ -271,7 +281,8 @@ tables and intervals: the model cards ([W3A8](https://huggingface.co/EliovpAI/Qw
 | Start-up | `--settle-s`, `--keep-page-cache`, `--dry-run` |
 
 The launcher picks the image per mode: the 3-bit torch modes run the 3-bit image (`...-20261010-r2`), the 4-bit torch
-modes `...-20261017-r1`, every native mode `...-20261107-hib-v1`.
+modes `...-20261017-r1`, the 3-bit native mode (`--mode decode --fn-worker native`) `...-20261129-k5-v1`, every other
+native mode `...-20261107-hib-v1`.
 
 <a id="how-the-numbers-were-taken"></a>
 
