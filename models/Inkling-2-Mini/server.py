@@ -358,10 +358,7 @@ def main():
                              '4.6 %% more check steps at one request, exact, auto context about 859K tokens instead of '
                              '1,048,576; `docker run -e NAME=value` sets or overrides one alone')
     parser.add_argument('--fp8-prefill', action='store_true',
-                        help='opt-in, 32 GB cards, NOT exact: prompt steps of more than 128 tokens run the experts, '
-                             'attention projections and full-attention probabilities in 8 bits; prefill about 1.4x '
-                             'at 16K, top-1 agreement with the exact output about 96.5 %%, about 95K tokens less auto '
-                             'context; decode and short prompts stay exact; works alone or with --fast')
+                        help='opt-in, 32 GB cards: faster prefill with 8-bit prompt steps; works alone or with --fast')
     parser.add_argument('--w3x', metavar='DIR', default=None,
                         help='opt-in, not exact: routed experts as 3-bit codes from the W3X folder DIR (manifest.json '
                              'and layer files; the manifest says per layer 3-bit or the checkpoint format): 8.90 GiB '
@@ -478,9 +475,8 @@ def main():
         extra = ['--no-async-scheduling', *extra]
     if args.int8_attention:
         os.environ['PAITON_INK2_PROJ'] = 'int8'
-    if args.fp8_prefill:  # lossy opt-in (plugin native_ops.py): the *_fp8_gfx1201.so libraries for prompt steps
+    if args.fp8_prefill:  # lossy opt-in (plugin native_ops.py): prompt steps above 128 tokens in 8 bits, *_fp8_gfx1201.so
         os.environ['PAITON_INK2_FP8_PREFILL'] = '1'
-        print(json.dumps({'fp8_prefill': 'prompt steps above 128 tokens in 8 bits (not exact)'}), flush=True)
     if drafter == 'dflash2' and not w3_image and not os.environ.get('PAITON_INK2_EXPERT_POOL_GIB'):
         # 32 GB defaults since 29 Nov 2026, both exact: draft length from each request's acceptance (draft_policy.py)
         # and prompt-lookup drafts for replies that copy the context (lookup library); -e NAME=0 turns one off

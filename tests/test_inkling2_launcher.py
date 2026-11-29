@@ -254,14 +254,12 @@ class Inkling2Launcher(unittest.TestCase):
         argv, lines = self.started()  # 32 GB: draft policy and prompt lookup on, exact, no fp8
         self.assertEqual((env(lines).get('PAITON_INK2_DRAFT_POLICY'), env(lines).get('PAITON_INK2_LOOKUP')), ('1', '1'))
         self.assertNotIn('PAITON_INK2_FP8_PREFILL', env(lines))
-        self.assertFalse([line for line in lines if 'fp8_prefill' in line])
         self.assertEqual(env(self.started(PAITON_INK2_LOOKUP='0')[1])['PAITON_INK2_LOOKUP'], '0')  # -e turns one off
         self.assertNotIn('PAITON_INK2_LOOKUP', env(self.started('--drafter', 'dspark')[1]))  # DFlash2 only
         for arguments, chunk in ((('--fp8-prefill',), '2048'), (('--fp8-prefill', '--fast'), '4096')):
             argv, lines = self.started(*arguments)  # alone or with --fast
             self.assertEqual(env(lines)['PAITON_INK2_FP8_PREFILL'], '1')
             self.assertEqual(argv[argv.index('--max-num-batched-tokens') + 1], chunk)
-            self.assertTrue([line for line in lines if 'fp8_prefill' in line])
         argv, lines = self.started('--dry-run', '15.9')  # the 16 GB profile keeps what it shipped with
         self.assertNotIn('PAITON_INK2_DRAFT_POLICY', env(lines))
         self.assertNotIn('PAITON_INK2_LOOKUP', env(lines))
