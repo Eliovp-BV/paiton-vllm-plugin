@@ -17,6 +17,7 @@ and MLP-output streams at `stream_ranges`.
 step are backed by memory.
 """
 
+import os
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -101,6 +102,11 @@ class ConvTailSpec(ConvStateSpec):
                    super().max_admission_blocks_per_request(max_in_flight_tokens, max_model_len))
 
 
+# The 16 GB profile (its launcher sets the expert pool) keeps the cache plan it shipped with: ConvStateSpec, vLLM's
+# window rule for the conv blocks, as cache_plan.plan() counts them without conv_tail. Its cache and its expert pool
+# are sized from that plan (29 Nov 2026: the sparse blocks would move 0.33 GiB from the cache to the pool at 32K).
+TAIL = not float(os.environ.get("PAITON_INK2_EXPERT_POOL_GIB") or 0)
+
 # request -> the positions vLLM keeps a tail at whatever the retention interval: what its cache_blocks passes to
 # reachable_block_mask as reachable_boundaries (the replay boundaries of the prompt and a shared-prefix junction)
 REACH: dict[str, list[int]] = {}
@@ -135,7 +141,7 @@ def _note_reach() -> bool:
     return True
 
 
-SPARSE = _note_reach()
+SPARSE = TAIL and _note_reach()
 
 
 class ConvTailManager(ConvStateManager):
@@ -385,12 +391,14 @@ class InklingConvState(nn.Module, AttentionLayerBase):
         return NativeSconvBackend
 
     def get_kv_cache_spec(self, vllm_config: VllmConfig) -> KVCacheSpec:
-        return ConvTailSpec(
+        kw = dict(
             block_size=self.block_size,
             num_kv_heads=self.num_kv_heads,
             head_size=self.head_size,
             head_size_v=0,  # all four streams are packed into head_size
             dtype=self._dtype,
             sliding_window=self.sliding_window,
-            retention_interval=vllm_config.cache_config.prefix_cache_retention_interval,
         )
+        if not TAIL:
+            return ConvStateSpec(**kw)
+        return ConvTailSpec(**kw, retention_interval=vllm_config.cache_config.prefix_cache_retention_interval)

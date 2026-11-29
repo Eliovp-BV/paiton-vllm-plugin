@@ -147,6 +147,24 @@ def test_registered_and_sized():
     assert SPEC.max_admission_blocks_per_request(4096, 8) == 3  # a short context keeps vLLM's own bound
 
 
+def test_the_expert_pool_profile_keeps_vllms_window_rule(monkeypatch):
+    # the 16 GB profile: its cache and its expert pool are sized from the plan without conv_tail (server.small_card)
+    from types import SimpleNamespace
+    from paiton_vllm_plugin.inkling2.cache_plan import fixed_bytes
+    layer = SimpleNamespace(block_size=BS, num_kv_heads=8, head_size=1024, _dtype=torch.bfloat16, sliding_window=W)
+    config = SimpleNamespace(cache_config=SimpleNamespace(prefix_cache_retention_interval=0))
+    spec = conv_state.InklingConvState.get_kv_cache_spec
+    assert conv_state.TAIL and type(spec(layer, config)) is ConvTailSpec
+    monkeypatch.setattr(conv_state, 'TAIL', False)
+    dense = spec(layer, config)
+    assert type(dense) is conv_state.ConvStateSpec
+    assert KVCacheSpecRegistry.get_manager_class(dense) is conv_state.ConvStateManager
+    blocks = dense.max_admission_blocks_per_request(512, 10 ** 9)  # vLLM's window rule, 512 tokens in flight
+    assert blocks == 130 > conv_blocks(512)
+    # the plan counts the same blocks for the 48 conv states (6 groups of 8, 65,536 bytes a block)
+    assert fixed_bytes(256) - fixed_bytes(256, conv_tail=True) == 6 * 8 * 65536 * (blocks - conv_blocks(512))
+
+
 @pytest.mark.parametrize("retention", RETENTIONS)
 def test_cache_hits_are_those_of_vllms_manager(retention):
     REACH.clear()  # the hook also notes requests of managers that are not ours (other tests' ConvStateSpec)
