@@ -2,6 +2,7 @@
 # Inkling 2 Mini on one R9700 (gfx1201): AMD's ROCm 10.2 / vLLM 0.32 image plus the plugin and Paiton's native
 # libraries. Build from the repository root with the libraries as a named context:
 #   docker build -f models/Inkling-2-Mini/Dockerfile --build-context inkling2_libs=<folder with the .so files> \
+#     --build-context inkling2_libs_16gb=<folder with the 16 GB path's four libraries> \
 #     --build-context runner_glue=<folder with the runner glue files> --build-context triton_seed=<Triton cache folder> .
 FROM rocm/vllm@sha256:380efeed0d5fa65fc044253adc1ce53a04907d1202b30fb36e175370ee39a003
 COPY pyproject.toml README.md LICENSE THIRD_PARTY_NOTICES.md /opt/paiton/inkling2-release-source/
@@ -27,6 +28,9 @@ RUN printf '%s\n' \
 COPY models/Inkling-2-Mini/vllm-overlays/ /usr/local/lib/python3.14/dist-packages/
 # The folder holds the seven libraries and MANIFEST.json (sha256 and source commit of each).
 COPY --from=inkling2_libs . /opt/paiton/inkling2/lib/
+# The 16 GB path's step, operator, attention and expert libraries (the set it was gated with) and their MANIFEST.json;
+# the launcher points PAITON_INK2_{STEP,OPS,ATTN,MOE}_SO there when it plans the expert pool.
+COPY --from=inkling2_libs_16gb . /opt/paiton/inkling2/lib-16gb/
 # vLLM 0.32's model-runner bookkeeping kernels (input preparation, block tables, slot mapping, drafter bookkeeping) in
 # native HIP: the runner glue of the Qwen3.8 27B r6 image, unchanged. The adapter checks the library's sha256 against
 # manifest.json; PAITON_RUNNER_GLUE=1 swaps the kernels in.

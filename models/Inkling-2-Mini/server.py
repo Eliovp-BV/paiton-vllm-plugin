@@ -100,6 +100,10 @@ PIN_MARGIN_GIB = 0.5     # GTT the runtime takes itself (G2: 0.11 GiB over the p
 HIT = {True: ((5.98, 0.888), (8.26, 0.952), (9.39, 0.970)), False: ((7.29, 0.948), (9.29, 0.975), (10.29, 0.983))}
 MEMINFO = Path('/proc/meminfo')
 EXPERT_POOL = True  # the image serves the expert pool (16 GB build); False makes the pool path stop with its plan
+# The pool path keeps the native libraries it was gated with (image r16e, 28 Nov 2026: the wv1 expert library with the
+# pool kernels, and the step, operator and attention libraries of v1.2.0); the 32 GB path runs the image's default set.
+LIB_DIR, POOL_LIB_DIR = '/opt/paiton/inkling2/lib/', '/opt/paiton/inkling2/lib-16gb/'
+POOL_LIBS = ('PAITON_INK2_STEP_SO', 'PAITON_INK2_OPS_SO', 'PAITON_INK2_ATTN_SO', 'PAITON_INK2_MOE_SO')
 
 
 def amd_cards():
@@ -467,6 +471,9 @@ def main():
         print(json.dumps({'card_profile': note}), flush=True)
         for name, value in env.items():
             os.environ.setdefault(name, value)  # `docker run -e` wins
+        for name in POOL_LIBS:  # the image's default file moves to the 16 GB set; a path set with `docker run -e` stays
+            if os.environ.get(name, '').startswith(LIB_DIR):
+                os.environ[name] = POOL_LIB_DIR + os.environ[name][len(LIB_DIR):]
         extra = [*small, *extra]
     elif args.max_model_len:
         extra = ['--max-model-len', str(args.max_model_len), *extra]

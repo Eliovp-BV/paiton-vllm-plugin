@@ -159,6 +159,18 @@ class Inkling2SmallCard(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.dry_run('28.0', '--fast')
 
+    def test_the_pool_path_keeps_its_libraries(self):
+        import os
+        names = {n: f'/opt/paiton/inkling2/lib/{n.lower()}.so' for n in server.POOL_LIBS}
+        with mock.patch.dict(os.environ, names):
+            small, full = self.dry_run('15.9')['environment'], self.dry_run('31.8')['environment']
+            with mock.patch.dict(os.environ, PAITON_INK2_MOE_SO='/mine/moe.so'):
+                own = self.dry_run('15.9')['environment']
+        for name, path in names.items():
+            self.assertEqual(small[name], path.replace('/lib/', '/lib-16gb/'))
+            self.assertEqual(full[name], path)
+        self.assertEqual(own['PAITON_INK2_MOE_SO'], '/mine/moe.so')  # `docker run -e` wins
+
     def test_prefill_chunk_option(self):
         default = self.dry_run('15.9')
         long = self.dry_run('15.9', '--prefill-chunk', '1024')
