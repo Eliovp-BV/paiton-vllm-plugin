@@ -3,6 +3,38 @@
 No custom engine was built: regular vLLM with the Paiton plugin and our own kernels. We keep tuning, we keep optimizing.
 Pages: [overview](README.md) · [3-bit](README-3bit.md) · [4-bit](README-4bit.md).
 
+## Release 20261129: more drafts per step on the 3-bit native mode
+`run-flashnext.sh --fn-worker native` (`--mode decode --fn-worker native`) drafts more tokens per step when one request is
+running: 4 at temperature 0 (it was 3) and 3 to 5 above it, where the host picks the depth from the drafter's probabilities
+while the step runs (host-picked draft depth). With two or more requests in the batch a step drafts 3, as before. The mode
+has a new drafter, D3s: the published drafter's architecture and formats, retrained on the served 3-bit model. The model
+checks every draft before it is sent, so a wrong draft costs time, never a wrong token.
+`--native-env PAITON_FN_SPEC_HOST=0` switches the host-picked depth off (4 drafts at any temperature).
+
+BetterBench 0.6.0 standard profile at its default sampling (temperature 0.7, top-p 0.95, top-k 20), previous release → this
+release: 251.7 → 287.2 tok/s for one request (+14.1 %), 530.0 →
+552.5 for four (+4.3 %), 675.4 → 712.2 for eight (+5.5 %).
+Both sides ran on 29 Nov 2026 on two R9700 at 300 W each, on fresh servers in the order previous release, new, new, previous
+release; each figure is the mean of two runs. The 24 October table lists 258.7 tok/s for the previous configuration from one
+run on that day, so compare the two sides of this run. [BENCHMARKS.md](BENCHMARKS.md#release-20261129) has the table with
+time to first token, prefill, LocalMaxxing, the vllm bench serve cells and the limits of these figures.
+
+Every other command and mode is unchanged: same image, same files, same numbers. This includes
+`--fn-worker native --prefix-caching` on the 3-bit, every 4-bit mode and every torch mode. There is no new weights download
+(D3s ships inside the image), and the host requirements are the same. The KV cache of the mode is about 542K tokens (it was
+about 551K).
+
+Image 20261129-k5-v1 serves this mode only. It is the 20261107-hib-v1 image plus one layer of about 7.6 GB with a new native
+executor, new builds of three kernel libraries (TP collective, sequence mixers, grouped MoE) and D3s. No file of the
+7 November image is changed, and a host that has it pulls only the new layer.
+
+At temperature 0, one request at a time gave the same tokens as the previous release in every check. Above temperature 0 the
+text is a sample from the model's distribution, as before, but not the same sample as the previous release gives for the same
+seed: the sampler's accept/reject step depends on the drafts. Known issue, found in a test mode only: with a different draft
+depth forced on every step at temperature 0, one request out of 16 gave a different token once. It did not come back in 8 more
+fresh processes; in total it is 1 event in about 75,600 forced-switch steps. The cause is not known. At temperature 0 the default changes the draft depth only when the number of running requests changes between one and more (4 drafts alone, 3 in a batch). It has shown no difference in any check, the 12 crossing requests included
+([details](BENCHMARKS.md#release-20261129)).
+
 ## Release 20261107: session hibernation (opt-in)
 With `--extend-cache`, the native prefix-caching modes size the cache tiers behind VRAM from the host, and they can keep
 sessions on an NVMe/SSD (`--extend-cache disk`, or `auto` when a RAM tier would be too small). Sessions on disk survive a

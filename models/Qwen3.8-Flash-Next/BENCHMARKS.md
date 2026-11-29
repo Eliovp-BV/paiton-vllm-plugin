@@ -1,5 +1,70 @@
 # Benchmarks (measured on the shipped release image through this directory's launcher; BetterBench 0.6.0 standard profile through the vLLM OpenAI server, exact bf16 wire, cold prefix cache, 2x R9700)
 
+<a id="release-20261129"></a>
+
+## Release 20261129 (29 Nov 2026)
+
+Only `--mode decode --fn-worker native` (3-bit) changes in this release. The table has it on its release image next to the
+previous release (the 7 November image). Every other mode keeps its image and the figures of the sections below.
+
+| | previous release (7 Nov image) | this release | change |
+|---|---:|---:|---:|
+| Decode, 1 request (tok/s) | 251.7 | 287.2 | +14.1 % |
+| 4 requests (tok/s) | 530.0 | 552.5 | +4.3 % |
+| 8 requests (tok/s) | 675.4 | 712.2 | +5.5 % |
+| Time to first token, p50 | 56 ms | 56 ms | |
+| Prefill, 64K prompt (tok/s) | 8,430 | 8,392 | |
+| LocalMaxxing, 1 request (tok/s) | 219.6 | 234.2 | +6.7 % |
+| LocalMaxxing, 8 requests (tok/s) | 724.4 | 793.1 | +9.5 % |
+
+vllm bench serve cells (output tok/s, previous release against this release): 
+
+| Prompt (tokens, mean), requests at a time, sampling, requests | previous release (tok/s) | this release (tok/s) | change | time to first token, median (ms) |
+|---|---:|---:|---:|---:|
+| 941, 1 at a time, default sampling, 8 requests | 207.7 | 228.8 | +10.2 % | 131 and 131 |
+| 939, 1 at a time, temperature 0, 8 requests | 210.0 | 216.6 | +3.1 % | 131 and 131 |
+| 937, 4 at a time, default sampling, 32 requests | 478.2 | 502.3 | +5.0 % | 154 and 153 |
+| 934, 8 at a time, default sampling, 64 requests | 641.0 | 676.3 | +5.5 % | 164 and 163 |
+| 6,832, 1 at a time, default sampling, 8 requests | 164.2 | 168.6 | +2.7 % | 835 and 839 |
+| 6,858, 8 at a time, default sampling, 64 requests | 338.1 | 345.3 | +2.1 % | 1027 and 1055 |
+
+These cells ran in a second slot on the same day: fresh servers in the same order, the same unique real-text prompts on both
+sides, 512 output tokens per request. The figure is the client's output throughput of the whole cell, waiting for the first
+token included.
+
+
+How it was measured: BetterBench 0.6.0 standard profile with the bench's default sampling (temperature 0.7, top-p 0.95,
+top-k 20), unique prompts, no prefix-cache hits. Two R9700 at 300 W each in a PCIe 4.0 x16 host with 251 GiB of RAM, vLLM 0.29
+on ROCm 10, tensor parallel 2, the published checkpoint (revision `a100b3ae`). Fresh servers in the order previous release,
+new, new, previous release; each figure is the mean of the two runs of its side. 29 Nov 2026.
+
+Limits:
+
+- The 24 October section below lists 258.7 tok/s for the previous configuration. That was one run on 24 October. In this
+  mirrored run of 29 November the previous release gives 251.7; compare the two columns of this run.
+- The 1-request figure is the bench's weighted sum of category medians (code 30 %, reasoning 20 %, prose 15 %, json 15 %,
+  file edit 10 %, summarization 10 %) over texts sampled at temperature 0.7. A change of drafts changes the sampled texts, and
+  in our tests that alone moved the figure by up to 1.4 %.
+- At temperature 0 a single request drafts 4 tokens, not 3 to 5: the greedy cell of the vllm bench serve cells above is the
+  figure for that case.
+- LocalMaxxing: lmx v0.1.54, local runs only, one matrix run per server.
+
+### Output identity
+
+Checked on the release image, 29 Nov 2026.
+
+At temperature 0, one request at a time gave the same tokens as the previous release in every check: the 184 BetterBench
+prompts replayed at temperature 0 (text), 16 single requests (token ids) and 12 requests crossing each other in a batch.
+Offline batch of 8 requests: 8 of 8 requests gave the same tokens as the previous release, in both of its runs.
+
+Above temperature 0 the text is a sample from the model's distribution, as before. It is not the same sample as the previous
+release gives for the same seed, because the sampler's accept/reject step depends on the drafts.
+
+Known issue, found in a test mode only. The test mode forces a different draft depth on every step (5, 4, 3, ...) at
+temperature 0. In that mode one request out of 16 gave a different token at position 185 once, in one fresh process. It did
+not come back in 8 more fresh processes (512 requests, about 40,000 steps); in total it is 1 event in about 75,600
+forced-switch steps. The cause is not known. At temperature 0 the default changes the draft depth only when the number of running requests changes between one and more (4 drafts alone, 3 in a batch). It has shown no difference in any check, the 12 crossing requests included.
+
 <a id="release-20261024-24-oct-2026-before-and-now"></a>
 
 ## Release 20261024 (24 Oct 2026)
@@ -30,13 +95,22 @@ categories, so its single-request number is lower and its 8-request number highe
 
 ## Native worker details
 - **Modes.** `--mode decode --fn-worker native` (3-bit) and `--mode 4bit --fn-worker native` (4-bit) serve their torch mode's
-  configuration (98,304-token window, MTP depth 3) through the native worker. 3-bit KV cache about 551K tokens. 4-bit:
+  configuration (98,304-token window, MTP depth 3) through the native worker. On the 3-bit, 3 drafts per step is the case
+  of two or more requests in the batch. A single request drafts 4 per step at temperature 0 and 3 to 5 above it (host-picked
+  draft depth): the host reads the drafter's probabilities while the step runs and asks for the 4th draft when the product of
+  the first two drafts' probabilities is at least 0.9, and for the 5th when the product of the first three is at least 0.9.
+  `--native-env PAITON_FN_SPEC_HOST=0` switches that off (4 drafts at any temperature). 3-bit KV cache about 542K tokens
+  (542,208; it was 551,098), 5.5 contexts of 98,304 tokens. 4-bit:
   `--kv-profile capacity` (default) 2.5 GiB per GPU, about 305,338 tokens; `--kv-profile speed` 1.5 GiB per GPU, about 183,202
   tokens, more experts in VRAM (240.4 / 65 ms / 7,759 / 566.7 / 456.0, 17 Oct).
 - **Drafter.** The native modes use the distilled MTP drafter B4gh5-mtpft, shipped inside the image. The launcher assembles
   `<checkpoint dir>-b4gh5-mtpft` next to the checkpoint (hard links plus links to the image's drafter files; the downloaded
   checkpoint is never modified); `--dry-run` checks the drafter files against their pinned sha256. `--drafter stock` uses the
-  checkpoint's own drafter (4-bit, 17 Oct: 237.6 / 65 ms / 7,748 / 545.4 / 443.4).
+  checkpoint's own drafter (4-bit, 17 Oct: 237.6 / 65 ms / 7,748 / 545.4 / 443.4). From release 20261129 on,
+  `--mode decode --fn-worker native` (3-bit) uses the drafter D3s instead: the published drafter's architecture and formats,
+  retrained on the served 3-bit model. D3s ships inside that mode's image, and the launcher assembles and checks it the same
+  way, as `<checkpoint dir>-d3s`. `--drafter stock` still loads the checkpoint's own drafter in that mode: it passed a load
+  and identity check (16 of 16 single requests at temperature 0 gave the previous release's token ids), and its speed was not measured in this release.
 - **Decoding next to long prompts (opt-in).** `--native-env PAITON_FN_DECODE_INTERLEAVE=1` adds one decode-only step after each
   2,048-token prompt chunk: in a burst of eight 17K-29K-token prompts a decoding request rose from about 9.5 to about 21 tok/s, at
   5 % less aggregate prompt throughput (`=2`: about 29 tok/s, -9 %). Off by default: with it on, the greedy tokens of concurrent
