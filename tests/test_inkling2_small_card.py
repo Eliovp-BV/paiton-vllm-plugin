@@ -140,10 +140,11 @@ class Inkling2SmallCard(unittest.TestCase):
 
     def test_the_profile_follows_the_free_vram(self):
         edge = server.pool_gib(0.0, 32768, server.FULL_CHUNK, 'dflash2', True, 'kv4')[0]
-        edge = server.EXPERTS_GIB - edge  # the free VRAM at which every expert fits the 32 GB path's setting
-        self.assertTrue(21.0 < edge < 22.0)
-        for free, pool in ((11.5, True), (15.9, True), (19.5, True), (edge - 0.05, True), (edge + 0.05, False),
-                           (23.5, False), (31.8, False)):
+        # the free VRAM at which every expert fits the 32 GB path's setting (2,048-token steps) under its 1 GiB cap
+        edge = server.EXPERTS_GIB - edge + server.VRAM_HEADROOM_MIB / 1024
+        self.assertTrue(25.0 < edge < 26.0)
+        for free, pool in ((11.5, True), (15.9, True), (19.5, True), (23.5, True), (edge - 0.05, True),
+                           (edge + 0.05, False), (31.8, False)):
             plan = self.dry_run(str(free))
             self.assertEqual('card_profile' in plan, pool, free)
             env, argv = plan['environment'], plan['command']
@@ -153,6 +154,10 @@ class Inkling2SmallCard(unittest.TestCase):
             self.assertEqual('PAITON_INK2_EXPERT_POOL_GIB' in env, pool)
             self.assertEqual(env['PAITON_VRAM_HEADROOM_MIB'], str(server.SMALL_HEADROOM_MIB if pool else server.VRAM_HEADROOM_MIB))
         self.assertEqual(self.dry_run('15.9', '--kv-cache', 'bf16')['environment']['PAITON_INK2_KV'], 'bf16')
+        # --fast counts its own 4,096-token steps: a 32 GB card keeps it, a card with 28 GiB free stops before the download
+        self.assertNotIn('card_profile', self.dry_run('31.8', '--fast'))
+        with self.assertRaises(SystemExit):
+            self.dry_run('28.0', '--fast')
 
     def test_prefill_chunk_option(self):
         default = self.dry_run('15.9')

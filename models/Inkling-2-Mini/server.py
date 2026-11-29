@@ -83,7 +83,7 @@ SMALL_CONTEXT = 65536
 # c16 at 15.9 GiB (26 Nov, bf16, mirrored): first token at 32,120 tokens 41.7 / 26.0 / 18.3 s at 256 / 512 / 1,024,
 # decode after it 88.4 / 84.9 / 76.4 tok/s, same text. --prefill-chunk picks another.
 SMALL_CHUNK = 512
-FULL_CHUNK = 512         # the 32 GB path's --max-num-batched-tokens (command())
+FULL_CHUNK = 2048        # the 32 GB path's default --max-num-batched-tokens (command() reads it)
 SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
 DRAFTER_GIB, DFLASH2_GIB, VISION_GIB = 0.69, 0.92, 0.59
@@ -201,7 +201,7 @@ def command(snapshot, host='0.0.0.0', extra=(), drafter=True, draft_snapshot=Non
         '--model', str(snapshot), '--served-model-name', os.environ.get('PAITON_SERVED_MODEL', 'inkling-2-mini'),
         '--host', host, '--port', '8042', '--quantization', 'inkling2', '--enforce-eager',
         '--max-model-len', MAX_MODEL_LEN, '--max-num-seqs', '4',
-        '--max-num-batched-tokens', os.environ.get('PAITON_INK2_PREFILL_CHUNK') or '2048',
+        '--max-num-batched-tokens', os.environ.get('PAITON_INK2_PREFILL_CHUNK') or str(FULL_CHUNK),
         '--reasoning-parser', 'inkling2', '--enable-auto-tool-choice', '--tool-call-parser', 'inkling2',
         *(['--speculative-config', json.dumps(config)] if drafter else []), *extra]
 
@@ -448,15 +448,17 @@ def main():
     free = None if args.download_only else args.dry_run if planned else card_free_gib()
     kv = args.kv_cache or os.environ.get('PAITON_INK2_KV', KV_CACHE)
     # the switch counts the real expert bytes: smaller 3-bit experts leave the same room for the rest
-    # the 3-bit image starts with the fast set (2,048-token steps) under the allocator cap: its switch counts both
-    fit = dict(chunk=int(os.environ.get('PAITON_INK2_PREFILL_CHUNK', W3_FAST['PAITON_INK2_PREFILL_CHUNK'])),
-               cap_gib=int(os.environ.get('PAITON_VRAM_HEADROOM_MIB', VRAM_HEADROOM_MIB)) / 1024) if w3_image else {}
+    # it also counts the 32 GB start this card would get: that start's prompt step (FULL_CHUNK, the --fast set, the
+    # 3-bit image's fast set, or PAITON_INK2_PREFILL_CHUNK as command() reads it) and its allocator cap
+    start = W3_FAST if w3_image else FAST if args.fast else {}
+    fit = dict(chunk=int(os.environ.get('PAITON_INK2_PREFILL_CHUNK') or start.get('PAITON_INK2_PREFILL_CHUNK', FULL_CHUNK)),
+               cap_gib=int(os.environ.get('PAITON_VRAM_HEADROOM_MIB', VRAM_HEADROOM_MIB)) / 1024)
     if free is not None and not all_experts_fit(free, drafter, kv, experts, **fit):  # before the download: a card that cannot serve stops here
         for flag, on in (('--fast', args.fast), ('--fp8-prefill', args.fp8_prefill)):
             if on:
                 raise SystemExit(f'{flag} is for 32 GB cards; this card has {free:.1f} GiB free VRAM')
         if experts < EXPERTS_GIB:
-            room = pool_gib(free - fit.get('cap_gib', 0.0), FIT_CONTEXT, fit.get('chunk', FULL_CHUNK), drafter, True, kv)[0]
+            room = pool_gib(free - fit['cap_gib'], FIT_CONTEXT, fit['chunk'], drafter, True, kv)[0]
             need = free + experts - room
             raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')

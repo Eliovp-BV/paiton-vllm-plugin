@@ -382,14 +382,15 @@ class Inkling2Launcher(unittest.TestCase):
             self.assertIn('8.90 GiB of experts', next(line['w3x'] for line in lines if 'w3x' in line))
             self.assertEqual(next(line['fast_profile'] for line in lines if 'fast_profile' in line),
                              {**server.FAST, 'PAITON_INK2_W3X': root})
-            # all 3-bit: 5.69 GiB less of experts, so a card with 16.5 GiB free holds them all (no 16 GB profile)
-            argv, lines = self.started('--w3x', root, '--dry-run', '16.5')
+            # all 3-bit: 5.69 GiB less of experts, so a card with 20 GiB free holds them all beside the 32 GB path's
+            # 2,048-token steps and 1 GiB cap (no 16 GB profile)
+            argv, lines = self.started('--w3x', root, '--dry-run', '20.0')
             self.assertFalse([line for line in lines if 'card_profile' in line])
             self.assertEqual(argv[argv.index('--max-num-seqs') + 1], '4')
-            for free in ('15.7', '13.0'):  # a 16 GB card and less: the expert pool would be needed, not built for 3 bits
+            for free in ('16.5', '15.7', '13.0'):  # a 16 GB card and less: the expert pool would be needed, not built for 3 bits
                 with self.assertRaises(SystemExit) as stop:
                     self.started('--w3x', root, '--dry-run', free)
-                self.assertIn('3-bit experts need 15.9 GiB', str(stop.exception))
+                self.assertIn('3-bit experts need 19.8 GiB', str(stop.exception))
             # the 3-bit image starts with the fast set under the 1 GiB cap: a headless 16 GB card stops too
             for free in ('15.95', '19.0'):
                 with self.assertRaises(SystemExit) as stop:
