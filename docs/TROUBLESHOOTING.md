@@ -13,31 +13,36 @@ Symptom: Flash Next loads on each card but dies at start-up, before any request.
 `NCCL error: unhandled cuda error` and `HIP failure: 'invalid argument'` on both ranks. The launcher's own checks pass.
 
 Cause, as far as we know: `rc 1` is `hipErrorInvalidValue` from `hipIpcGetMemHandle`. Each rank fails while it exports a
-handle to its own VRAM, before any data goes to the other card. RCCL calls the same function, which is why the torch
-worker fails too. The one report so far is an AM4 board (X570) with both cards at x8/x8, kernel 7.0 and ROCm 7.2.4 on
-the host. Our hosts run kernel 6.17.0 with amdgpu-dkms 7.1.3 and start with the same image, so the host kernel driver
-is the main difference we see. Slot width itself should not matter: the collective needs peer access over PCIe, not a
-given link width or a shared root complex.
+handle to its own VRAM, before any data goes to the other card. RCCL calls the same function, which is most likely why
+the torch worker fails too. The one report so far is an AM4 board (X570) with both cards at x8/x8, kernel 7.0 and ROCm
+7.2.4 on the host (their amdgpu driver version is not in the thread yet). Our two-card machine runs kernel 6.17.0 with
+amdgpu-dkms 7.1.3 and starts with the same image, so the host kernel driver is the main difference we see. Slot width
+itself should not matter: the collective needs peer access over PCIe, not a given link width or a shared root complex.
 
 Fix: none yet. `NCCL_P2P_DISABLE=1` lets RCCL start, but the model needs the native all-reduce, which has no such
 switch. If you see this, run the check script from the issue in the same image and post its output with `uname -r`,
-`modinfo -F version amdgpu` and `cat /sys/class/drm/card*/device/fw_version/mes_fw_version`.
+`modinfo -F version amdgpu`, `grep . /sys/class/drm/card*/device/fw_version/mes_fw_version` and, right after a failed
+start, `sudo dmesg | grep -i -E 'amdgpu|kfd' | tail -n 60`.
 [Issue 33](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/33) (open).
 
-## The 4-bit native worker fails to load on a host with less than 196 GB of RAM
+## The 4-bit native worker fails to load after raising the GTT limit (Flash Next)
 
-Symptom: with `--mode 4bit --fn-worker native`, rank 1 stops in `load_model` with
-`fnexec_load: E_HIP (-3): hipHostMalloc tier.host_experts ...: out of memory`, or with a segfault in `fnexec_load`.
-`dmesg` shows `GTT size has been set as ... but TTM size has been set as ...`.
+Symptom: on a host with less than 196 GB of RAM and a raised GTT limit, `--mode 4bit --fn-worker native` stops on
+rank 1 in `load_model` with `fnexec_load: E_HIP (-3): hipHostMalloc tier.host_experts ...: out of memory`, or with a
+segfault in `fnexec_load`. `dmesg` shows `GTT size has been set as ... but TTM size has been set as ...`. With the
+default GTT limit the launcher refuses the mode instead.
 
 Cause: the native worker pins about 92 GiB of host memory (the per-layer embedding tables and the expert host tier).
 The kernel's TTM limit is half of RAM by default. `amdgpu.gttsize` raises the GTT size but not the TTM limit. With the
-ROCm (DKMS) driver, amdgpu uses the `amdttm` module, so `ttm.pages_limit` has no effect there.
+ROCm (DKMS) driver, amdgpu uses the `amdttm` module, so `ttm.pages_limit` alone has no effect there.
 
-Fix: on a host with enough RAM (the report had 184 GiB), add `amdttm.pages_limit=31457280 amdgpu.gttsize=122880`
-(120 GiB each) to the kernel command line, update the initramfs and reboot. If `lsmod | grep amdttm` shows nothing,
-amdgpu uses the in-tree module: use `ttm.pages_limit=31457280` instead. Without kernel changes, the torch worker
-(`--mode 4bit-cache`) runs on such a host. [Issue 26](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/26).
+Workaround: on a host with enough RAM (the report had 184 GiB), add
+`amdttm.pages_limit=31457280 ttm.pages_limit=31457280 amdgpu.gttsize=122880` (120 GiB each) to the kernel command line,
+update the initramfs and reboot. The kernel uses `amdttm.pages_limit` with the DKMS driver and `ttm.pages_limit` with
+the in-tree driver; the launcher's memory check reads `ttm.pages_limit`, so set both. This line follows from the thread
+and the launcher code; it is untested on hosts under 196 GB. Without kernel changes, the torch worker runs on such a
+host: the reporter ran `--mode 4bit-cache` there.
+[Issue 26](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/26).
 
 ## Long agent sessions slow down (Flash Next, two cards)
 
@@ -46,7 +51,7 @@ again. vLLM logs show low generation throughput while prompt throughput is high.
 `amdgpu_amdkfd_restore_userptr_worker hogged CPU`, `Not enough memory for command submission!` or a MES TLB
 invalidation timeout.
 
-Causes found in the thread, in order of effect:
+Causes found in the thread:
 
 - The KV cache was set smaller than the mode's value. When a second request arrives, the first conversation's cached
   prefix is evicted and the next turn reads the whole conversation again. That looks like slow decoding but is prefill.
@@ -55,22 +60,27 @@ Causes found in the thread, in order of effect:
 - A desktop or other programs on the same cards take the last few hundred MB.
 
 Fix: use the r2 images or newer (`git pull`; the launcher pins the image) with a stock mode, for example
-`launch-flashnext.py --mode decode --prefix-caching`, without lowering `--kv-cache-memory-bytes`. Since r2 the launcher
-caps 3-bit decode memory at 94 % with `--prefix-caching`. Keep the display on another GPU if you can, aim for at
-least 1.5 GiB free per card at peak, and watch `rocm-smi --showmeminfo vram gtt` during a session: GTT should stay near
-zero. [Issue 22](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/22).
+`bash models/Qwen3.8-Flash-Next/run-flashnext.sh --prefix-caching`, without lowering `--kv-cache-memory-bytes`. Since r2
+the launcher caps 3-bit decode memory at 94 % with `--prefix-caching`. Keep the display on another GPU if you can, aim
+for at least 1.5 GiB free per card at peak, and watch `rocm-smi --showmeminfo vram gtt` during a session: GTT should
+stay near zero. On the torch worker, structured-output requests can stop the server; see the A5 sampler entry below.
+[Issue 22](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/22) (open).
 
-## "A5 sampler: 4 logits rows for 1 requests" (Flash Next 3-bit, torch worker)
+## "A5 sampler: 4 logits rows for 1 requests" (Flash Next, torch worker)
 
-Symptom: in an MTP mode on the torch worker (`--mode decode` and the other MTP modes), the engine dies with
-`RuntimeError: A5 sampler: 4 logits rows for 1 requests (max 32)`. After that `/health` returns 503 and every
-completion returns 500.
+Symptom: in an MTP mode on the torch worker (`--mode decode`, `4bit`, `4bit-cache` and the other MTP modes without
+`--fn-worker native`), the engine dies with `RuntimeError: A5 sampler: 4 logits rows for 1 requests (max 32)`. After
+that `/health` returns 503 and every completion returns 500.
 
 Cause: a speculative verify step in which every request drafted greedily because of structured output
 (`response_format` JSON, or `tool_choice` required or named) reaches the one-row sampler. With `--reasoning-parser qwen3`
 the grammar is not applied during the thinking phase, so such a request on its own hits this path.
 
-Fix: we confirmed the cause and the reporter's one-line fix on 18 October; the thread has the patch.
+Fix: not in an image yet. We confirmed the cause and the reporter's one-line patch on 18 October and added it to the
+plugin source, but the launcher still pins the torch-worker images named in the thread (3-bit
+`qwen38-flashnext-rocm10-vllm029-20261010-r2`, 4-bit `qwen38-flashnext-rocm10-vllm029-20261017-r1`). Until an image
+carries it, avoid structured output (`response_format` JSON, `tool_choice` required or named) on the torch worker, or
+keep the patch from the thread in a local image as the reporter did.
 [Issue 25](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/25) (open).
 
 ## The GPU resets during the first start (gfx1201)
@@ -81,18 +91,20 @@ log shows `MES(0) failed to respond to msg=REMOVE_QUEUE`, `failed to suspend gan
 
 Cause: not found. We ran the same image, configuration and empty cache three times without a reset on kernel 6.17.0
 with amdgpu-dkms 7.1.3 (MES firmware 0x91). The report came from kernel 7.2.7 (CachyOS) with the in-tree driver and MES
-firmware 0x93. The signature is a driver or firmware failure, the same as ROCm/ROCm#6630.
+firmware 0x93. The signature is a driver or firmware failure and matches the one in ROCm/ROCm issue 6630, which the
+reporter linked (a different workload).
 
 What to do: record the kernel, driver and MES firmware versions (`uname -r`, `modinfo -F version amdgpu`,
-`cat /sys/class/drm/card*/device/fw_version/mes_fw_version`) and post them on the issue. There is no switch to skip the
-warm-up. [Issue 17](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/17) (open).
+`grep . /sys/class/drm/card*/device/fw_version/mes_fw_version`) and post them on the issue. There is no switch to skip
+the warm-up. [Issue 17](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/17) (open).
 
 ## The server cannot be reached from another machine
 
 Symptom: the server listens on `127.0.0.1` only.
 
 Cause and fix: early launchers bound to `127.0.0.1`. Since 12 October most launchers bind to `0.0.0.0` (all
-interfaces) by default; `--host ADDRESS` (or `PAITON_BIND` for MiniCPM5-2B) picks the address. Each guide says which
+interfaces) by default. On the Qwen3.8 27B and Flash Next launchers `--host ADDRESS` picks the address; on the
+`serve-docker.sh` launchers (Inkling 2 Mini, MiniCPM5-2B and others) set `PAITON_BIND=ADDRESS`. Each guide says which
 default it uses. On a network you do not trust, set an API key (`--api-key` or `PAITON_API_KEY`, see the guide) or a
 firewall, or bind to `127.0.0.1`. [Issue 21](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/21).
 

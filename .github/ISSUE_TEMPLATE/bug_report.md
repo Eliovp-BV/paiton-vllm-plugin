@@ -27,10 +27,10 @@ The output of the same command with `--dry-run` added (Qwen3.8 27B, Flash Next a
 
 ## Image
 
-The image and its digest:
+The image tag and digest you ran:
 
 ```bash
-docker image inspect --format '{{index .RepoDigests 0}}' <image-tag>
+docker image ls --digests ghcr.io/eliovp/paiton-vllm-plugin
 ```
 
 ```text
@@ -45,8 +45,10 @@ docker image inspect --format '{{index .RepoDigests 0}}' <image-tag>
 - Kernel (`uname -r`):
 - amdgpu driver (`modinfo -F version amdgpu`; empty means the in-tree driver):
 - ROCm on the host, if installed (`rocm-smi --showdriverversion`):
-- MES firmware (`cat /sys/class/drm/card*/device/fw_version/mes_fw_version`):
-- PCIe link of each GPU (`sudo lspci -vv -d 1002: | grep -E '^[0-9a-f]|LnkSta:'`):
+- MES firmware (`grep . /sys/class/drm/card*/device/fw_version/mes_fw_version`):
+- PCIe link of each GPU (`sudo lspci -vv -d 1002: | grep -E '^[0-9a-f]|LnkSta:'`). On an R9700 the slot link is the
+  `LnkSta` under the `Upstream Port of PCI Express Switch` line; the line under the GPU itself shows the link inside the
+  card:
 
 ```text
 
