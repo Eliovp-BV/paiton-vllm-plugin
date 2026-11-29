@@ -32,6 +32,11 @@ models, and none for Wan2.2 image-to-video. The 27B row was measured on 16 Septe
 16-bit original (360 GB) does not fit on two R9700s. Each model's guide has the workload, the date and the limits of
 its numbers.
 
+The 27B bar is a weak baseline. Its stock engine is stock vLLM on 16 September (4.5 tok/s): no draft model, and the
+checkpoint's 4-bit math emulated. The same run had a stronger configuration, another engine with the same DFlash2
+draft model, at 99.3 tok/s; Paiton (113.5 tok/s) was 14 % faster than that.
+[Source table and method](models/Qwen3.8-MXFP4-DFlash2/BENCHMARKS.md#three-engine-comparison).
+
 <a id="start-here"></a>
 
 ## Pick a model
@@ -41,16 +46,16 @@ its numbers.
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
-| 1x R9700 | Chat, tools and images with reasoning | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | 1,048,576 tokens per request, 151.8 tok/s greedy and 129.8 at temperature 1.0 (1,024-token prompts); with `--fast` 97 to 106 tok/s at temperature 1.0 (LocalMaxxing matrix, one request) and 524,800 tokens, the same output; published weights unchanged |
+| 1x R9700 | Chat, tools and images with reasoning | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | 1,048,576 tokens per request, 161.3 tok/s greedy and 144.7 at temperature 1.0 (1,024-token prompts, one request); `--fast` reads 16K- to 64K-token prompts 5 to 6 % faster with 855,104 tokens, the same output; published weights unchanged |
 | 1x R9700 | Inkling 2 Mini, fastest | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#super-fast-3-bit-image), 3-bit image | 153 to 180 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 1,048,576 tokens per request; 3-bit experts, output close to the default |
 | 1x RX 9070 XT or RX 9070 (16 GB) | Chat, tools and reasoning on a 16 GB card | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#16-gb-cards) | 65,536 tokens per request, one request at a time, 83.3 tok/s greedy on our real-text set (measured on an R9700 held to 16 GB); 32 GB of RAM or more |
-| 2x R9700 | A larger model, fastest | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 3-bit | about 259 tok/s, 98K-token window; 128 GB+ of RAM |
+| 2x R9700 | A larger model, fastest | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 3-bit | about 287 tok/s, 98K-token window; 128 GB+ of RAM |
 | 2x R9700 | A larger model, most accurate | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit | the 16-bit model's task scores, about 245 tok/s; 196 GB+ of RAM |
 | 2x R9700 | Coding agents | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit, `--prefix-caching` | 262K-token window; a repeated 200K-token prompt starts in under 1 s |
 | 1x R9700 | Images, video or 3D | [Image](#image-generation) · [Video](#video-generation) · [3D](#3d-generation) | see the pictures below |
 
 Speeds are for one request at a time; several requests at once add up to more (489 tok/s for eight requests on the 27B
-3-bit, 688 tok/s on Flash Next 3-bit). The exact command, downloads and host requirements for each row are in the
+3-bit, 712 tok/s on Flash Next 3-bit). The exact command, downloads and host requirements for each row are in the
 model's guide. Prefer a browser? [Paiton Studio](https://github.com/Eliovp-BV/paiton-studio) runs Paiton in a browser
 workspace on a Linux host.
 
@@ -67,8 +72,8 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 7 November, new 3-bit weights and a new image for Qwen3.8 27B, and session hibernation for Qwen3.8
-Flash Next. [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/latest) ·
+**Latest release:** 29 November, Inkling 2 Mini v1.3.0 (prompts read 41 to 58 % faster; the same image runs on 16 GB
+cards) and a new image for Qwen3.8 Flash Next 3-bit (287 tok/s for one request on two R9700). [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/latest) ·
 [earlier announcements](HISTORY.md).
 
 <a id="run-with-a-managed-container"></a><a id="managed-containers"></a><a id="launch-commands"></a>
@@ -135,12 +140,28 @@ folder. For another model, follow its guide below.
 | Requirement | What you need |
 | --- | --- |
 | **GPU** | Radeon AI PRO R9700, 32 GB. Most guides run on a single card; Flash Next needs two. The [AMD Instinct](#amd-instinct) builds list their own GPUs. Other GPUs have not been qualified. |
-| **Host** | Linux with a working AMD GPU driver. Check the model guide for any required driver version. |
+| **Host** | Linux x86-64 with a working AMD GPU driver. Our test hosts run Ubuntu 24.04 with kernel 6.17.0 and amdgpu-dkms 7.1.3 (MES firmware 0x91). Other distros, kernels and drivers are untested. The Flash Next guide asks for a ROCm 10 host driver; the other guides name no version. |
+| **Two cards** | Flash Next runs on two R9700 with tensor parallel 2. We tested it with both cards at PCIe 4.0 x16. PCIe 3.0 and x8/x8 slot splits are untested: on one x8/x8 board the two cards do not start together yet ([issue 33](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/33), open). |
 | **Containers** | Docker with access to `/dev/kfd` and `/dev/dri`. ComfyUI launchers also require Docker Compose. |
+| **Host tools** | Git, `curl`, and for the Qwen3.8 27B and Flash Next downloads, Python 3 with `pip install huggingface_hub` (Flash Next: Python 3.10 or newer). |
 | **Memory and storage** | Check your model's guide before downloading. Requirements depend on the model and selected profile. |
+
+Free disk space for the first start, from each guide:
+
+| Model | Disk |
+| --- | --- |
+| MiniCPM5-2B | 60 GB, the container runtime included |
+| Qwen3.8 27B | about 75 GB: image, target, draft model and the optional 3-bit weights |
+| Qwen3.8 Flash Next | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus 41 to 56 GB for the image |
+| Inkling 2 Mini | 21.2 GB of weights and draft model, 9.6 GB more for the 3-bit image, plus the image (a 23 GB download, larger once unpacked) |
+
+Before the first Flash Next start, add `--dry-run` to the command
+([Flash Next guide](models/Qwen3.8-Flash-Next/README.md#requirements)). It checks RAM, the GTT limit, the GPU links and
+the disk, and prints what your host is missing.
 
 The Docker launchers supply each model's inference environment. Keep the GPU
 available to the selected model; run one model at a time on a single R9700.
+If a start fails, see [Troubleshooting](docs/TROUBLESHOOTING.md).
 
 <a id="model-library"></a><a id="reading-the-benchmarks"></a>
 
@@ -204,8 +225,10 @@ against the recording. Live Teams capture and Studio integration are unsupported
 
 ### AMD Instinct (CDNA4)
 
-Public, unoptimized builds for AMD Instinct GPUs. The optimized Paiton engines for these GPUs are not part of this
-repository.
+This repository has public, unoptimized builds for AMD Instinct GPUs (MI350P, MI355X). The Paiton engine behind our
+MI350P and MI355X results is not part of this repository. To ask about it, use the
+[contact form on eliovp.com](https://eliovp.com/contact?enquiry=paiton#contact-form). The
+[MI350P guide](docs/MI350P.md) was measured on one MI350P; on an MI355X it is untested.
 
 | Model and guide | GPUs | Main use | Benchmarks |
 | --- | --- | --- | --- |
@@ -236,13 +259,16 @@ container releases; use the model's container guide for its published release pr
 | Build or validate native runtime packages | [Native packaging (contributors)](docs/NATIVE_PACKAGING.md) |
 | Run Qwen3.8 Flash Next on an AMD Instinct MI350P | [MI350P public default](docs/MI350P.md) |
 | Run Kimi-K3.1-Pro on 4 AMD Instinct GPUs | [Kimi-K3.1-Pro community build](models/Kimi-K3.1-Pro/README.md) |
+| Fix a failed start, a slowdown or a GPU reset | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | Earlier announcements and results | [History](HISTORY.md) |
 | Download wheels, runtimes or model weights | [GitHub Releases](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases) · [Hugging Face](https://huggingface.co/EliovpAI) |
 
 ## Support
 
-For questions or problems, [open an issue](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues).
-Include your model and profile, GPU and system RAM, launch command, and relevant logs.
+Check [Troubleshooting](docs/TROUBLESHOOTING.md) first. For questions or problems,
+[open an issue](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/new/choose). The bug report form asks for
+your model and profile, GPUs and system RAM, kernel and driver versions, the PCIe link of each GPU, the launch command
+with its `--dry-run` output (27B, Flash Next and Inkling 2 Mini launchers), the image digest and the logs.
 
 ## About Paiton
 
