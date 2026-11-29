@@ -73,10 +73,12 @@ def _buckets(kv: str, drafter: bool, draft_window: int | None):
 
 
 def plan(kv: str = "bf16", drafter: bool | str = False, draft_window: int | None = None, batched_tokens: int = 512,
-         concurrent_batches: int = 2) -> tuple[float, int, int, int]:
+         concurrent_batches: int = 2, conv_tail: bool = False) -> tuple[float, int, int, int]:
     """(bytes per context token, fixed bytes per running request, number of cache groups, bytes of one pool block).
     `concurrent_batches` is 2 with vLLM's async scheduling. vLLM 0.32 holds one pool block back (the block pool's null
-    block) from both its capacity check and its auto-fit."""
+    block) from both its capacity check and its auto-fit. `conv_tail`: the conv groups under ConvTailManager (what a
+    launch without the expert pool serves). Without it: vLLM's window rule, the plan the 16 GB profile shipped with
+    (the launcher's small_card sizes its cache and its expert pool from it; amd/conv_state.TAIL)."""
     buckets = _buckets(kv, drafter, draft_window)
     # The plugin declares whole 16-slot pages of the full visits that cover the largest page (format 4: 4 pages,
     # 67,584 bytes); vLLM pads the smaller pages (window and conv, 65,536) to it.
@@ -91,7 +93,7 @@ def plan(kv: str = "bf16", drafter: bool | str = False, draft_window: int | None
         groups += n
         if window is None:
             per_token += n * group * page / block
-        elif window == CONV_WINDOW:
+        elif window == CONV_WINDOW and conv_tail:
             fixed_blocks += n * conv_blocks(flight, window, block)
         else:
             fixed_blocks += n * (_cdiv(window - 1 + flight, block) + 1)
