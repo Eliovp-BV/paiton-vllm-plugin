@@ -389,8 +389,9 @@ if PROJ not in ("bf16", "fp8", "int8"):
 _proj_rows: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}  # id(weight): (weight, codes, scale)
 
 # PAITON_INK2_FP8_PREFILL=1 (opt-in, LOSSY; default 0): steps of more than 128 rows run the routed NVFP4 experts and,
-# with PAITON_INK2_PROJ=bf16, the attention input and output projections on e4m3 operands (fp8 WMMA). The opt-in
-# libraries (`*_fp8_gfx1201.so` next to the exact ones) keep the exact code for every other call, so decode and draft
+# with PAITON_INK2_PROJ=bf16, the attention input and output projections on e4m3 operands (fp8 WMMA), and the full
+# attention layers on 8-bit probabilities (KV format 4). The opt-in libraries (`*_fp8_gfx1201.so` next to the exact
+# ones) keep the exact code for every other call, so decode and draft
 # steps keep their bits; decode rows that share a step with a prompt chunk of more than 128 rows do not. The
 # projections cost one byte per weight more on the card (0.60 GiB, `fp8_prefill_rows`).
 FP8_PREFILL = os.environ.get("PAITON_INK2_FP8_PREFILL", "0")
@@ -398,7 +399,7 @@ if FP8_PREFILL not in ("0", "1"):
     raise ValueError("PAITON_INK2_FP8_PREFILL must be 0 or 1")
 FP8_PREFILL = FP8_PREFILL == "1"
 if FP8_PREFILL:  # before any library loads: the sequencer opens the libraries these keys name
-    for _name in ("PAITON_INK2_OPS_SO", "PAITON_INK2_MOE_SO"):
+    for _name in ("PAITON_INK2_OPS_SO", "PAITON_INK2_MOE_SO", "PAITON_INK2_ATTN_SO"):  # the drafter shares ATTN_SO
         if _name in os.environ and "_fp8_" not in os.path.basename(os.environ[_name]):
             os.environ[_name] = os.environ[_name].replace("_gfx1201.so", "_fp8_gfx1201.so")
 _fp8_prefill: list[torch.Tensor] = []  # the e4m3 rows and the scratch the operator library reads
@@ -432,6 +433,9 @@ def fp8_prefill_rows(weights) -> None:
     lib, scratch = _library(), None
     if not hasattr(lib, "PaitonInkling2OpsFp8PrefillRegister"):
         raise ValueError(f"PAITON_INK2_FP8_PREFILL=1 needs the opt-in operator library, got {os.environ['PAITON_INK2_OPS_SO']}")
+    attn = C.CDLL(os.environ["PAITON_INK2_ATTN_SO"])
+    if not hasattr(attn, "PaitonInkling2AttnLossyBits") or not attn.PaitonInkling2AttnLossyBits():
+        raise ValueError(f"PAITON_INK2_FP8_PREFILL=1 needs the opt-in attention library, got {os.environ['PAITON_INK2_ATTN_SO']}")
     for weight in weights:
         codes, scale = head_rows(weight, "fp8")
         _fp8_prefill.extend((codes, scale))
