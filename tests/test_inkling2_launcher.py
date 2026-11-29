@@ -367,6 +367,34 @@ class Inkling2Launcher(unittest.TestCase):
             self.assertEqual(rest, ['--w3x', '/models/w3x/F1'])
             self.assertIn(f'{folder.parent}:/models/w3x:ro', out)
             self.assertEqual(run('--w3', PAITON_IMAGE='local/inkling:test')[0], 'local/inkling:test')  # the image wins
+            devices = lambda out: [out[i + 1] for i, a in enumerate(out) if a == '--device']
+            self.assertEqual(devices(run()[2]), ['/dev/kfd', '/dev/dri'])  # unset: every card
+            node = Path(root) / 'renderD129'
+            node.symlink_to('/dev/null')  # a character device, as a render node is
+            self.assertEqual(devices(run(PAITON_GPU=str(node))[2]), ['/dev/kfd', str(node)])  # PAITON_GPU: that card only
+            card = Path(root) / 'card1'
+            card.symlink_to('/dev/null')  # a character device, but a card node: ROCm finds no GPU in it
+            for bad, path in (('renderD199', '/dev/dri/renderD199'), (str(fake), str(fake)), (str(card), str(card))):
+                out = subprocess.run(['bash', str(FOLDER / 'serve-docker.sh')], capture_output=True, text=True,
+                                     env={'PATH': f'{fake}:/usr/bin:/bin', 'HOME': root, 'PAITON_CACHE': f'{root}/cache',
+                                          'PAITON_GPU': bad})
+                self.assertEqual((out.returncode, out.stdout), (1, ''))  # docker never runs
+                self.assertIn(f'{path} is not a GPU render node', out.stderr)
+
+    def test_free_vram_counts_only_the_cards_the_container_sees(self):
+        sysfs, dri = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        cards = []
+        for node, used in (('renderD128', 26.26), ('renderD129', 0.06)):  # a busy 32 GB card and a free one
+            dev = sysfs / node / 'device'
+            dev.mkdir(parents=True)
+            (dev / 'mem_info_vram_total').write_text(str(int(31.86 * 2 ** 30)))
+            (dev / 'mem_info_vram_used').write_text(str(int(used * 2 ** 30)))
+            cards.append(dev)
+        (dri / 'renderD129').touch()  # PAITON_GPU=renderD129: the container has only that node
+        with mock.patch.object(server, 'amd_cards', lambda: cards):
+            self.assertAlmostEqual(server.card_free_gib(dri), 31.8, places=2)
+            (dri / 'renderD128').touch()  # both cards: the plan follows the busy one
+            self.assertAlmostEqual(server.card_free_gib(dri), 5.6, places=2)
 
     def test_w3x_folder_counts_its_real_expert_bytes(self):
         from paiton_vllm_plugin.inkling2 import w3x

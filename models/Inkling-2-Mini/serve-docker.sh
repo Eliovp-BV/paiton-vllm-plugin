@@ -8,8 +8,8 @@ for arg in "$@"; do
   if [[ $arg == --w3 ]]; then w3=1; else args+=("$arg"); fi
 done
 if [[ -n "${PAITON_W3X:-}" ]]; then w3=1; fi
-if [[ $w3 == 1 ]]; then default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-w3-rdna4-v1.2.0@sha256:7f1eaad71457b00f548d97fa66af9389ee6730dc8e718339cfeee5d7ed3a449e
-else default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-rdna4-v1.2.0@sha256:bc6b7b6d567f7afe4f40457be6b6a8d2f2d685365a263ae252a6f564a0b592cb; fi
+if [[ $w3 == 1 ]]; then default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-w3-rdna4-v1.3.0@sha256:bdb8359fe105438c04b594774cf1e42c922f4caa9ba1290cbf1103049d696e6f
+else default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-rdna4-v1.3.0@sha256:536ff2e2b371819e0c044982ee493edd2ee7d6b008240e2d82ea74b2bbea1566; fi
 image="${PAITON_IMAGE:-$default_image}"
 cache="${PAITON_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/paiton-inkling-2-mini}"
 port="${PAITON_PORT:-8042}"
@@ -41,6 +41,15 @@ ipc=(--ipc=host)
 for arg in "${args[@]}"; do
   if [[ $arg == --extend-cache* ]]; then ipc=(--ipc=private --shm-size=13g); fi
 done
+# PAITON_GPU=renderD129 (or a path such as /dev/dri/renderD129) gives the container that one card. Unset, it sees
+# every card in /dev/dri, and the launcher plans for the one with the least free VRAM.
+gpu=/dev/dri
+if [[ -n "${PAITON_GPU:-}" ]]; then
+  gpu="$PAITON_GPU"; [[ $gpu == /* ]] || gpu="/dev/dri/$gpu"
+  if [[ ! -c $gpu || $(basename "$gpu") != renderD* ]]; then  # cardN is a device too, but ROCm finds no GPU in it
+    echo "PAITON_GPU=$PAITON_GPU: $gpu is not a GPU render node (renderD...; ls /dev/dri lists them)" >&2; exit 1
+  fi
+fi
 # GPU_MAX_HW_QUEUES=1 is the setting of every RDNA4 launcher here (no measured difference for this model on ROCm 10.2).
-exec docker run --rm --name "$name" --device /dev/kfd --device /dev/dri -e GPU_MAX_HW_QUEUES=1 \
+exec docker run --rm --name "$name" --device /dev/kfd --device "$gpu" -e GPU_MAX_HW_QUEUES=1 \
   "${ipc[@]}" -p "$bind:$port:8042" -v "$cache:/models/cache" "${extra[@]}" "$image" "${w3x[@]}" "${args[@]}"

@@ -6,7 +6,7 @@
   `USAGE_POLICY` links to the publisher's acceptable use policy.
 - The weights are downloaded into the user's cache folder at first start and checked against
   `checkpoint.lock.json`. The images do not contain them, and this repository publishes no converted copy.
-- 3-bit expert files for the super fast image (`inkling-2-mini-w3-rdna4-v1.2.0`): made by Paiton from the expert
+- 3-bit expert files for the super fast image (`inkling-2-mini-w3-rdna4-v1.3.0`): made by Paiton from the expert
   weights of the revision above and published as `EliovpAI/Inkling-2-Mini-W3-INT3-Paiton-RDNA4` at revision
   `0b824fcf035916564fbdd9962acf5177d0ed332a` under Apache-2.0, as a modified copy of those weights: the routed
   expert weights of all 24 layers, changed to 3-bit codes with one 8-bit scale per 64 inputs and one factor per

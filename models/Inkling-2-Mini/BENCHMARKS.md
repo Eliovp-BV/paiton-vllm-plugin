@@ -5,7 +5,9 @@ with the images `inkling-2-mini-rdna4-v1.2.0` (default and `--fast`) and `inklin
 or the earlier builds a table names (ROCm 10.2, vLLM 0.32), and the checkpoint `thinkingmachines/Inkling-2-Mini` at
 revision `7a67ae2314b44ef05c87fd1d4d311c58aaeb18f6`, with the launcher's defaults unless a row says otherwise: the
 4-bit cache (`--kv-cache kv4`) and speculative decoding with the default drafter (its checkpoint and revision are in
-[NOTICE.md](NOTICE.md)).
+[NOTICE.md](NOTICE.md)). The [16 GB section](#16-gb-cards-an-r9700-held-to-16-gb) and the
+[v1.3.0 section](#v130-against-v120-on-a-32-gb-card) were measured on 28 and 29 November with the v1.3.0 image
+`inkling-2-mini-rdna4-v1.3.0`; the other tables are from v1.2.0 and the earlier builds they name.
 
 vLLM has no path for this model on the R9700, so there is no stock number to compare with. Every comparison here is
 with Paiton's own first complete build of 24 November ("first build" below): the same weights and arithmetic on
@@ -336,6 +338,131 @@ Memory with BetterBench decode and concurrency (temperature 0.7, top-p 0.95, top
 160 of 160 requests) and 29.47 GiB (concurrency, 48 of 48 at every level); super fast at 29.33 and 29.42 GiB, with
 the same counts.
 
+## 16 GB cards (an R9700 held to 16 GB)
+
+Measured on 28 November 2026 with the image `inkling-2-mini-rdna4-v1.3.0` on one R9700 at a 300 W power cap,
+PCIe 4.0 x16. A second process holds VRAM on the card, and the launcher planned from the free VRAM it measured, as
+on a real 16 GB card: 15.6 GiB free, the 4-bit cache, 9.0 GiB of
+the model's 14.6 GiB of experts on the card and the rest in pinned system memory. One request at a time, drafter on,
+a fresh server per column.
+
+| | 65,536 tokens (default) | `--max-model-len 32768` |
+| --- | ---: | ---: |
+| Generation, real text, greedy, tok/s | 83.3 | 86.2 |
+| Generation, real text, temperature 1.0, tok/s | 80.4 | 83.1 |
+| First token after a 4,285-token prompt | 3.3 s | 3.1 s |
+| First token after a 17,225-token prompt | 12.4 s | 11.7 s |
+| First token after a 32,120-token prompt | 23.6 s | 22.6 s |
+
+With every expert on the card (the same settings on the full R9700) the 32,120-token prompt gets its first token
+after 8.1 s. The time goes to the PCIe link: on our real text the server copied about 0.3 GB of experts per
+generation step, and about 4.1 GB per 512-token step of a long prompt, at 27 to 28 GB/s.
+
+Output: greedy, the card held to 16 GB gave the same tokens as the full card (every expert on the card) on the 11
+check requests, sent alone and four at once (the server runs them one after the other), and the same replies to the
+4,285-, 17,225- and 32,120-token prompts, at both context lengths. A soak of 32 sampled requests at the
+default (temperature 0.7, top-p 0.95, top-k 20; 62,967 tokens in 662 s) ran without a memory fault.
+
+System memory: the server pins 15.45 GiB (expert copies and the input embedding) and used 2.9 GiB more at
+most. On the build of 27 November, with the launcher's plan for a 32 GB host (one expert layer kept whole on the
+card, 14.92 GiB of copies) and the container's memory capped at 12 GiB, the greedy tokens were the same.
+
+### The bench tools on 16 GB
+
+The same card held to 16 GB with the default settings, 29 November 2026, two fresh servers per tool. LocalMaxxing uses
+the model's default sampling; BetterBench uses its standard profile (temperature 0.7, top-p 0.95, top-k 20).
+
+| | tok/s |
+| --- | ---: |
+| LocalMaxxing, one user, generation at 0 / 4K / 16K / 32K tokens of context | 79.6 / 80.2 / 82.0 / 82.0 |
+| LocalMaxxing, prompt speed at 4K / 8K / 16K / 32K tokens | 1,172 / 1,223 / 1,229 / 1,272 |
+| BetterBench decode | 108.1 |
+| BetterBench at 1 / 2 / 4 / 8 requests, total | 98.9 / 98.1 / 97.9 / 97.0 |
+
+The table gives the mean of two runs. LocalMaxxing's generation cells move by up to 10 % between clean runs,
+because the drafter accepts more or fewer tokens on the sampled text. The 16 GB start serves one request at a time,
+so more requests wait in vLLM's queue: BetterBench's total stays near 98 tok/s from 1 to 8 requests.
+
+## v1.3.0 against v1.2.0 on a 32 GB card
+
+Mirrored runs with fresh servers (v1.2.0, v1.3.0, v1.3.0, v1.2.0) on one R9700, 29 November 2026, each image with its
+own defaults: v1.2.0 reads prompts in 512-token steps, v1.3.0 in 2,048-token steps with the draft policy and prompt
+lookup. The `--fp8-prefill` and `--fast --fp8-prefill` arms ran twice each on v1.3.0 after the mirrored arms. The
+tables give the mean of the two runs of each arm.
+
+LocalMaxxing matrix, total generation tok/s (prose prompt, temperature 1.0):
+
+| Users | Context | v1.2.0 | v1.3.0 | Change |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | no context | 93.8 | 100.0 | +6.6 % |
+| 1 | 4K | 102.3 | 98.8 | -3.4 % |
+| 1 | 16K | 102.5 | 103.6 | +1.1 % |
+| 1 | 32K | 95.9 | 105.8 | +10.3 % |
+| 1 | 64K | 103.5 | 97.4 | -5.9 % |
+| 1 | 128K | 97.3 | 97.9 | +0.6 % |
+| 2 | no context | 151.6 | 151.3 | -0.2 % |
+| 2 | 4K | 155.8 | 149.6 | -4.0 % |
+| 2 | 16K | 153.9 | 156.0 | +1.4 % |
+| 2 | 32K | 162.4 | 150.6 | -7.3 % |
+| 2 | 64K | 145.8 | 156.5 | +7.4 % |
+| 2 | 128K | 147.3 | 150.8 | +2.4 % |
+| 4 | no context | 249.6 | 250.1 | +0.2 % |
+| 4 | 4K | 243.5 | 245.5 | +0.8 % |
+| 4 | 16K | 243.4 | 243.6 | +0.1 % |
+| 4 | 32K | 244.0 | 233.0 | -4.5 % |
+| 4 | 64K | 208.9 | 239.1 | +14.4 % |
+| 4 | 128K | 222.6 | 224.6 | +0.9 % |
+
+LocalMaxxing prefill cells, tok/s (its client counts first-token time in steps of about 0.5 s, so the 4K and 16K
+cells move in steps):
+
+| Prompt tokens | v1.2.0 | v1.3.0 | `--fast --fp8-prefill` |
+| ---: | ---: | ---: | ---: |
+| 4K | 2,720 | 4,088 | 8,199 |
+| 8K | 3,924 | 6,208 | 9,206 |
+| 16K | 3,548 | 5,324 | 7,982 |
+| 32K | 3,737 | 5,776 | 7,943 |
+| 64K | 3,474 | 5,066 | 7,252 |
+| 128K | 3,086 | 4,366 | 5,891 |
+
+`vllm bench serve` (512 new tokens, new prompts in every cell), total output tok/s greedy / temperature 1.0, and the
+mean first token with greedy decoding:
+
+| Prompt tokens | Requests | v1.2.0 | v1.3.0 | First token v1.2.0 / v1.3.0, s |
+| ---: | --- | --- | --- | --- |
+| 1,024 | 1 | 151.9 / 129.8 | 161.3 / 144.7 | 0.30 / 0.20 |
+| 1,024 | 2 | 202.0 / 200.5 | 209.1 / 207.4 | 0.41 / 0.26 |
+| 1,024 | 4 | 287.3 / 298.4 | 299.8 / 309.5 | 0.53 / 0.33 |
+| 1,024 | 8 sent (4 run) | 295.1 / 293.5 | 309.4 / 305.7 | 6.39 / 5.93 |
+| 8,192 | 1 | 90.6 / 86.9 | 105.5 / 99.0 | 2.10 / 1.33 |
+| 8,192 | 2 | 118.3 / 115.7 | 138.6 / 136.4 | 2.42 / 1.58 |
+| 8,192 | 4 | 147.6 / 145.7 | 176.9 / 174.2 | 3.49 / 1.98 |
+| 8,192 | 8 sent (4 run) | 150.3 / 150.2 | 179.4 / 178.3 | 15.09 / 11.90 |
+| 32,768 | 1 | 43.2 / 40.3 | 58.3 / 54.8 | 8.63 / 5.66 |
+| 32,768 | 2 | 48.8 / 46.6 | 63.9 / 63.7 | 12.17 / 8.20 |
+| 32,768 | 4 | 53.0 / 52.7 | 73.4 / 71.1 | 19.09 / 11.34 |
+| 32,768 | 8 sent (4 run) | 54.5 / 52.4 | 74.0 / 73.0 | 46.42 / 31.57 |
+
+BetterBench 0.6.0, standard profile: decode tok/s per category (one request) and total tok/s at 1 to 8 requests:
+
+| Test | v1.2.0 | v1.3.0 | Change |
+| --- | ---: | ---: | ---: |
+| decode, chat | 125.6 | 126.1 | +0.3 % |
+| decode, code | 158.1 | 166.9 | +5.6 % |
+| decode, file_edit | 171.8 | 180.1 | +4.9 % |
+| decode, json | 177.2 | 193.3 | +9.1 % |
+| decode, math | 184.5 | 188.5 | +2.1 % |
+| decode, prose | 128.5 | 125.3 | -2.6 % |
+| decode, reasoning | 135.4 | 135.5 | +0.1 % |
+| decode, summarization | 167.0 | 176.5 | +5.7 % |
+| 1 at once | 141.7 | 145.7 | +2.9 % |
+| 2 at once | 208.2 | 207.7 | -0.2 % |
+| 4 at once | 299.7 | 300.6 | +0.3 % |
+| 8 at once | 301.3 | 301.9 | +0.2 % |
+
+Single categories depend on which texts the sampling draws, and no greedy check ran, so the mean over the 8 categories
+is the figure to compare.
+
 ## Quality
 
 With the default and `--fast` the weights are the publisher's and run in the arithmetic they were trained in, so
@@ -378,6 +505,8 @@ section above.
   at 260,062 and 1,038,312 tokens; v1.0.0 repeats the same way), and at temperature 1.0 the reasoning can run past
   4,000 tokens before the answer. Use the model's default sampling and give long answers a `max_tokens` above 4,000.
 - Four requests at once is the most we ran.
+- The 16 GB numbers come from an R9700 held to 16 GB by a second process, not from an RX 9070 XT or RX 9070, and
+  only on PCIe 4.0 x16. A card with less VRAM free at start keeps fewer experts on the card and is slower.
 - The quality checks of the default are greedy. Sampled requests are checked for running and for plausible replies,
   and through the distribution test.
 - Super fast's task set is three seeds at temperature 1.0; a gap of a few tasks is within what sampling can move.
