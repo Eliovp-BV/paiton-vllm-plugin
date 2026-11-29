@@ -174,7 +174,7 @@ def command(snapshot, host='0.0.0.0', extra=(), drafter=True, draft_snapshot=Non
         '--model', str(snapshot), '--served-model-name', os.environ.get('PAITON_SERVED_MODEL', 'inkling-2-mini'),
         '--host', host, '--port', '8042', '--quantization', 'inkling2', '--enforce-eager',
         '--max-model-len', MAX_MODEL_LEN, '--max-num-seqs', '4',
-        '--max-num-batched-tokens', os.environ.get('PAITON_INK2_PREFILL_CHUNK') or '512',
+        '--max-num-batched-tokens', os.environ.get('PAITON_INK2_PREFILL_CHUNK') or '2048',
         '--reasoning-parser', 'inkling2', '--enable-auto-tool-choice', '--tool-call-parser', 'inkling2',
         *(['--speculative-config', json.dumps(config)] if drafter else []), *extra]
 
@@ -188,8 +188,8 @@ KV_CACHE = 'kv4'
 VRAM_HEADROOM_MIB = 1024
 # --fast (opt-in, 32 GB cards): the measured fast settings, exact. Each is its own environment variable, so `docker run
 # -e` sets one alone or overrides it; --fast only picks the set. PAITON_INK2_PREFILL_CHUNK: prompt tokens per step
-# (default 512); 2,048 = prefill +37 % at one request, 8K to 128K, auto context 524,800 tokens instead of the full
-# 1,048,576 (the sequencer's workspace for 2,048-row steps counted, 26 Nov 2026). PAITON_INK2_DRAFTS_1: drafts
+# (default 2,048 since 29 Nov 2026: with the sparse conv blocks and one step workspace it keeps the full 1,048,576-token
+# auto context; 512 before, where 2,048 cost context). PAITON_INK2_DRAFTS_1: drafts
 # checked while one request runs (default 5); 4 = check steps +4.6 %.
 FAST = dict(PAITON_INK2_PREFILL_CHUNK='2048', PAITON_INK2_DRAFTS_1='4')
 # The 3-bit image (built with INK2_IMAGE=w3, so PAITON_INK2_IMAGE=w3): its start without flags is the fast set plus two

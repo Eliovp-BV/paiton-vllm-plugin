@@ -218,7 +218,7 @@ class Inkling2Launcher(unittest.TestCase):
             config = json.loads(argv[argv.index('--speculative-config') + 1])
             return argv[argv.index('--max-num-batched-tokens') + 1], config['num_speculative_tokens_per_batch_size']
         argv, lines = self.started()
-        self.assertEqual(parts(argv), ('512', [[1, 1, 5], [2, 4, 4]]))  # the release default
+        self.assertEqual(parts(argv), ('2048', [[1, 1, 5], [2, 4, 4]]))  # the release default
         self.assertFalse([line for line in lines if 'fast_profile' in line])  # nothing printed without a fast setting
         argv, lines = self.started('--fast')
         self.assertEqual(parts(argv), ('2048', [[1, 1, 4], [2, 4, 4]]))
@@ -227,10 +227,10 @@ class Inkling2Launcher(unittest.TestCase):
         self.assertNotIn('PAITON_RUNNER_GLUE_ACCEPT', environment)  # exact: relaxed acceptance is the 3-bit image's
         self.assertNotIn('PAITON_INK2_PROJ', environment)
         argv, lines = self.started(PAITON_RUNNER_GLUE_ACCEPT='0.3,0.6')  # alone: command unchanged, line names it
-        self.assertEqual(parts(argv), ('512', [[1, 1, 5], [2, 4, 4]]))
+        self.assertEqual(parts(argv), ('2048', [[1, 1, 5], [2, 4, 4]]))
         self.assertIn({'fast_profile': {'PAITON_RUNNER_GLUE_ACCEPT': '0.3,0.6'}}, lines)
-        for name, value, want in (('PAITON_INK2_PREFILL_CHUNK', '2048', ('2048', [[1, 1, 5], [2, 4, 4]])),
-                                  ('PAITON_INK2_DRAFTS_1', '4', ('512', [[1, 1, 4], [2, 4, 4]]))):
+        for name, value, want in (('PAITON_INK2_PREFILL_CHUNK', '512', ('512', [[1, 1, 5], [2, 4, 4]])),
+                                  ('PAITON_INK2_DRAFTS_1', '4', ('2048', [[1, 1, 4], [2, 4, 4]]))):
             argv, lines = self.started(**{name: value})  # one alone, without --fast
             self.assertEqual(parts(argv), want)
             self.assertIn({'fast_profile': {name: value}}, lines)
