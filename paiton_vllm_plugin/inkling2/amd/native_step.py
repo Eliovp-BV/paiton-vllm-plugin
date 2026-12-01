@@ -340,6 +340,8 @@ def forward(model, input_ids, positions, inputs_embeds):
         return None
     if step.visits is None:
         step.bind(model)
+        from .native_vision import _DeviceBuffer
+        _DeviceBuffer.serving = True  # the image encoder's startup hipMalloc scratch is refused from here on
     return step.forward(input_ids, positions, inputs_embeds, attn_metadata, tuple(model.aux_hidden_state_layers))
 
 
@@ -385,5 +387,7 @@ def reserve_after_loop(model, positions, visual=None):
         # The native image encoder: the step's workspace is its scratch from here on. Not with the MoE library's
         # one-launch chain (flag 2048 of PAITON_INK2_MOE_FLAGS, set by no launcher): it keeps control words there.
         if hasattr(visual, "_step") and not step.moe_flags & 2048:
+            if hasattr(visual._workspace, "free"):  # its own hipMalloc scratch (native_vision._DeviceBuffer)
+                visual._workspace.free()
             visual._workspace, visual._step = None, step
         step.reserve(max(positions.shape[0], rows), positions.device, worst=True)

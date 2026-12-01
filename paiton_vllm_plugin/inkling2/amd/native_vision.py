@@ -86,6 +86,48 @@ def _library():
     return _lib
 
 
+
+class _DeviceBuffer:
+    """The encoder's own scratch, from hipMalloc and not from torch's pool. vLLM's profile run asks for it before the
+    step workspace exists; native_step.reserve_after_loop then frees it. A torch buffer stays cached in torch's pool
+    after that wherever vLLM skips memory_profiling's empty_cache (--kv-cache-memory-bytes: the 16 GB launcher), and
+    0.42 GiB of the card is lost to serving (1 Dec 2026). hipFree gives it back. Startup only: hipFree syncs the
+    device, which breaks a graph capture, so both refuse once serving has begun (native_step's first bound step sets
+    `serving`) or inside a capture; serving takes torch buffers as before."""
+
+    _hip = None
+    serving = False
+
+    @classmethod
+    def check(cls, what: str) -> None:
+        if cls.serving or torch.cuda.is_available() and torch.cuda.is_current_stream_capturing():
+            raise RuntimeError(f"image scratch: {what} of the startup hipMalloc buffer during serving or a graph capture")
+
+    def __init__(self, size: int, device) -> None:
+        self.check("allocation")
+        if _DeviceBuffer._hip is None:
+            hip = C.CDLL("libamdhip64.so.7", mode=C.RTLD_LOCAL)
+            hip.hipMalloc.argtypes, hip.hipFree.argtypes = [C.POINTER(C.c_void_p), C.c_size_t], [C.c_void_p]
+            _DeviceBuffer._hip = hip
+        self.size, self.device, self.ptr = size, device, C.c_void_p()
+        with torch.cuda.device(device):
+            if rc := self._hip.hipMalloc(C.byref(self.ptr), size):
+                raise torch.cuda.OutOfMemoryError(f"image scratch: hipMalloc of {size} bytes failed ({rc})")
+
+    def data_ptr(self) -> int:
+        return self.ptr.value
+
+    def numel(self) -> int:
+        return self.size
+
+    def free(self) -> None:
+        if self.ptr:
+            self.check("free")
+            torch.cuda.current_stream(self.device).synchronize()  # the encoder's launches on it are done
+            with torch.cuda.device(self.device):
+                self._hip.hipFree(self.ptr)
+            self.ptr = C.c_void_p()
+
 class Inkling2NativeVision(nn.Module):
     """Raw `[N, 40, 40, 3]` bf16 pixel cells (-1 = padding) to `[N, hidden]`
     decoder embeddings, the interface of `vision.Inkling2VisionEncoder`."""
@@ -170,7 +212,10 @@ class Inkling2NativeVision(nn.Module):
         logging.getLogger("vllm.paiton.inkling2.workspace").info(  # native_step's logger: one line per allocation
             "[paiton.workspace] image scratch %d -> %d bytes of its own (step workspace %d bytes)",
             0 if self._workspace is None else self._workspace.numel(), need, 0 if shared is None else shared.numel())
-        self._workspace = torch.empty(need, dtype=torch.uint8, device=device)
+        if self._workspace is not None and hasattr(self._workspace, "free"):
+            self._workspace.free()
+        startup = device.type == "cuda" and self._step is None and not _DeviceBuffer.serving
+        self._workspace = _DeviceBuffer(need, device) if startup else torch.empty(need, dtype=torch.uint8, device=device)
         return self._workspace
 
     def forward(self, pixels: torch.Tensor, grid_thw: torch.Tensor) -> torch.Tensor:

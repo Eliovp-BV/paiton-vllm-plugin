@@ -156,6 +156,28 @@ class StepWorkspace(unittest.TestCase):
         native_step.reserve_after_loop(m, torch.arange(2048), kept)  # the MoE chain keeps state in the workspace
         self.assertIs(scratch(kept, 8, cpu), own)
 
+    def test_hand_over_frees_the_encoders_own_hip_buffer(self):
+        freed = []
+        own = SimpleNamespace(free=lambda: freed.append(1), numel=lambda: 8)  # native_vision._DeviceBuffer's surface
+        visual = SimpleNamespace(_workspace=own, _step=None)
+        m = model(bound=False)
+        self.assertIsNone(native_step.forward(m, torch.zeros(2048, dtype=torch.int64), torch.arange(2048), None))
+        native_step.reserve_after_loop(m, torch.arange(2048), visual)
+        self.assertEqual((freed, visual._workspace, visual._step), ([1], None, m._native_step))
+
+    def test_startup_hip_scratch_is_refused_once_serving(self):
+        from paiton_vllm_plugin.inkling2.amd.native_vision import _DeviceBuffer
+
+        was = _DeviceBuffer.serving
+        try:
+            _DeviceBuffer.serving = False
+            _DeviceBuffer.check("allocation")  # startup, no capture: allowed
+            _DeviceBuffer.serving = True
+            with self.assertRaisesRegex(RuntimeError, "during serving or a graph capture"):
+                _DeviceBuffer.check("free")
+        finally:
+            _DeviceBuffer.serving = was
+
     def test_request_limit_goes_to_a_library_that_takes_it(self):
         seen = []
         entry = lambda handle, requests: seen.append((handle, requests)) or 0
