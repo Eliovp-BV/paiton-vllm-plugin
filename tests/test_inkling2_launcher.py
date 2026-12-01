@@ -535,7 +535,7 @@ class Inkling2CacheTier(unittest.TestCase):
         self.assertIn('COPY models/Inkling-2-Mini/vllm-overlays/ ' + site + '\n', docker)
         overlays = FOLDER / 'vllm-overlays'
         files = sorted(p.relative_to(overlays).as_posix() for p in overlays.rglob('*') if p.is_file())
-        self.assertEqual(len(files), 5)
+        self.assertEqual(len(files), 9)
         for rel in files:  # every file the folder replaces is checked against vLLM 0.32's own
             self.assertIn('  ' + site + rel + '"', docker)
         shm = int(script.split('--shm-size=')[1].split('g')[0])

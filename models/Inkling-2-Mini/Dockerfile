@@ -18,13 +18,19 @@ COPY models/Inkling-2-Mini/server.py models/Inkling-2-Mini/checkpoint.lock.json 
 # silent fall back to pageable copies, which corrupt data on gfx1201 (ROCm clr #291). With it, vLLM PR #52838 on the
 # offloading connector: a failed cache copy no longer stops the server (a failed store drops those blocks, a failed load
 # fails only its request). Same files as the 27B backport; the scheduler is vLLM 0.32's own plus the PR. The files they
-# replace are checked.
+# replace are checked. Also vLLM PR #61724 (merged 15 Oct 2026, 19b0efce; four files in vllm/v1/core): a finished
+# request's leading null blocks are skipped when it is freed (7 ms per finished 64K request on an R9700).
+# Drop these four at the next vLLM bump that carries the PR.
 RUN printf '%s\n' \
     "d074628708ad0378e9b73502c1f3945a647c531d54102a1db9f90ba1c7f98dff  /usr/local/lib/python3.14/dist-packages/vllm/v1/kv_offload/cpu/gpu_worker.py" \
     "fa748f6f40a76e83f7ece683e90d6cdede9a069c45438cfcdcdb70ff2dd901fe  /usr/local/lib/python3.14/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py" \
     "9b3f042c6fa1581d10e8f688d2d9bc927bb41b780a9ea01f514d57228e20c978  /usr/local/lib/python3.14/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading/common.py" \
     "f9e2f9ad8a637b54c88589ebc58353b236fafe6688def4b22b68f275decbbc6b  /usr/local/lib/python3.14/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py" \
-    "ca61db86f61b4b2638102ebb04d8a6cf20947203926a31a9f0cccf284ce2bcf8  /usr/local/lib/python3.14/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading/worker.py" | sha256sum -c
+    "ca61db86f61b4b2638102ebb04d8a6cf20947203926a31a9f0cccf284ce2bcf8  /usr/local/lib/python3.14/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading/worker.py" \
+    "6d1e0d89b43e3b2ae396906b9c2f0551dbe192b60d05f8c1ca2d93a91bbbeea3  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/block_pool.py" \
+    "d08315437c6b07040d1b7e12d7bd7d6e966c976a286f05a9788098cfdd9754c7  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/kv_cache_manager.py" \
+    "af4164bca819f1cdc416077522a7019936fd38a523a482283eb91b08dae0e57a  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/kv_cache_utils.py" \
+    "fe38816a388bb5b615231f621adc208e3893d20349865d041cc4f646d4d89b0a  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/single_type_kv_cache_manager.py" | sha256sum -c
 COPY models/Inkling-2-Mini/vllm-overlays/ /usr/local/lib/python3.14/dist-packages/
 # The folder holds the seven libraries and MANIFEST.json (sha256 and source commit of each).
 COPY --from=inkling2_libs . /opt/paiton/inkling2/lib/
