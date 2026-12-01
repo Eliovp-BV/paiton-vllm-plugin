@@ -93,7 +93,7 @@ class Inkling2SmallCard(unittest.TestCase):
         vision, venv, _ = self.run_small(self.host(28, 15.6), 15.9, 32768, True, True, 'bf16')
         self.assertNotIn('--limit-mm-per-prompt', vision)
         self.assertAlmostEqual(float(env['PAITON_INK2_EXPERT_POOL_GIB']) - float(venv['PAITON_INK2_EXPERT_POOL_GIB']),
-                               server.VISION_GIB + server.IMAGE_SCRATCH_GIB, delta=0.011)
+                               server.VISION_GIB, delta=0.011)
 
     def test_dry_run_prints_the_plan_on_any_host(self):
         import contextlib

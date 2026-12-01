@@ -341,7 +341,7 @@ class Inkling2Launcher(unittest.TestCase):
         base = server.pool_gib(15.6, 65536, 1280, 'dflash2', False, 'kv4', tail=True)[0]
         self.assertAlmostEqual(p1, base + server.SMALL_UNCLAIMED_GIB - 0.883 - server.SMALL_FREE_GIB, delta=0.011)  # as served
         self.assertGreater(plan(1024)[0], p1)  # a smaller workspace
-        self.assertAlmostEqual(p1 - plan(vision=True)[0], server.VISION_GIB + server.IMAGE_SCRATCH_GIB, delta=0.011)
+        self.assertAlmostEqual(p1 - plan(vision=True)[0], server.VISION_GIB, delta=0.011)
 
     def test_w3_image_starts_with_its_settings(self):
         from paiton_vllm_plugin.inkling2 import w3x

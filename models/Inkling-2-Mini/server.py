@@ -97,10 +97,6 @@ SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decod
 SMALL_FREE_GIB = 0.9
 SMALL_UNCLAIMED_GIB = 1.42
 STEP_WS_GIB = ((506, 0.491), (1024, 0.759), (1280, 0.883), (2048, 1.256))  # (rows, GiB) as served
-# --vision: the image encoder's scratch for the largest image, made in vLLM's profile run before the step workspace
-# exists. reserve_after_loop() hands it the step workspace, but torch keeps the freed 0.42 GiB cached, so it stays used
-# (1 Dec 2026, chunk 1,280, POOL_FREE 0.45: 0.02 GiB free with --vision against 0.42 without).
-IMAGE_SCRATCH_GIB = 449896704 / 2 ** 30
 DRAFTER_GIB, DFLASH2_GIB, VISION_GIB = 0.69, 0.92, 0.59
 EXPERTS_GIB, EMBED_GIB = 14.59, 0.86  # every expert keeps a host copy for the pool to fetch from; the embedding moves too
 SERVER_HOST_GIB = 8.0    # the server's own unpinned host memory while it loads
@@ -196,9 +192,9 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, ch
     tail = os.environ.get('PAITON_INK2_POOL_TAIL', '1') == '1'  # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0
     pool, cache = pool_gib(free, context, chunk, drafter, vision, kv, tail)
     ws = step_ws_gib(chunk)
-    # shortcut: IMAGE_SCRATCH_GIB counts the scratch torch keeps cached; drop it once reserve_after_loop releases it (v1.4.0 plan)
-    pool += (SMALL_UNCLAIMED_GIB - ws - float(os.environ.get('PAITON_INK2_POOL_FREE') or SMALL_FREE_GIB)
-             - (IMAGE_SCRATCH_GIB if vision else 0))
+    # --vision: the image encoder's startup scratch is freed at the hand-over to the step workspace (native_vision), so
+    # only the tower counts (VISION_GIB in pool_gib)
+    pool += SMALL_UNCLAIMED_GIB - ws - float(os.environ.get('PAITON_INK2_POOL_FREE') or SMALL_FREE_GIB)
     points = HIT[bool(drafter)]  # shortcut: the hit rates were replayed with the model's own drafter; replay with DFlash2 before the 16 GB build ships it
     hit = next((f'{a[1] + (b[1] - a[1]) * (pool - a[0]) / (b[0] - a[0]):.2f}' for a, b in zip(points, points[1:])
                 if a[0] <= pool <= b[0]), f'{points[-1][1]:.2f} or more' if pool > points[-1][0] else f'under {points[0][1]:.2f}')
