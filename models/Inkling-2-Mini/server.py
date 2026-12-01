@@ -81,15 +81,20 @@ FIT_CONTEXT = 32768      # the switch: every expert beside a cache of this many 
 SMALL_CONTEXT = 65536
 # Prompt tokens per forward on the pool path; each 256 more cost 0.47 GiB of window cache, taken from the pool. Served on
 # c16 at 15.9 GiB (26 Nov, bf16, mirrored): first token at 32,120 tokens 41.7 / 26.0 / 18.3 s at 256 / 512 / 1,024,
-# decode after it 88.4 / 84.9 / 76.4 tok/s, same text. --prefill-chunk picks another.
-SMALL_CHUNK = 512
+# decode after it 88.4 / 84.9 / 76.4 tok/s, same text. Since 1 Dec 2026 the pool path serves ConvTail blocks, which
+# cost far less per 256 rows, and plans the step workspace: 1,280 rows (an R9700 held to 15.9 GiB, v1.3.0 image,
+# mirrored against its 512): first token at 32K 24.19 -> 13.21 s, decode 109.3 -> 109.6 tok/s, the same tokens and
+# top-20 logprobs. --prefill-chunk picks another.
+SMALL_CHUNK = 1280
 FULL_CHUNK = 2048        # the 32 GB path's default --max-num-batched-tokens (command() reads it)
 SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
-# PAITON_INK2_POOL_FREE=<GiB>: the plan counts the step workspace of the largest prefill step (native_step.reserve)
-# and keeps this much VRAM free at the peak. SMALL_FIXED_GIB leaves 1.42 GiB for that
+# The pool path's plan counts the step workspace of the largest prefill step (native_step.reserve) and keeps
+# PAITON_INK2_POOL_FREE GiB (default SMALL_FREE_GIB) free at the peak. SMALL_FIXED_GIB leaves 1.42 GiB for that
 # workspace plus the free VRAM (served at 15.9 GiB, 30 Nov: 1.38 / 1.45 / 1.42 at 512 / 1,024 / 2,048 rows).
-# Measured best: PAITON_INK2_POOL_FREE=0.45 with --prefill-chunk 1280 (0.47 GiB free at the peak, decode as at 1,024).
+# 0.9 is the margin v1.3.0 kept (0.90 GiB at 512 rows) for a desktop that grows after the start; served 0.92.
+# PAITON_INK2_POOL_FREE=0.45 on a card without a display: decode 109.6 -> 116.2 tok/s, 0.47 GiB free (1 Dec 2026).
+SMALL_FREE_GIB = 0.9
 SMALL_UNCLAIMED_GIB = 1.42
 STEP_WS_GIB = ((506, 0.491), (1024, 0.759), (1280, 0.883), (2048, 1.256))  # (rows, GiB) as served
 # --vision: the image encoder's scratch for the largest image, made in vLLM's profile run before the step workspace
@@ -137,12 +142,13 @@ def card_free_gib(dri=Path('/dev/dri')):
     return min(free) / 2 ** 30 if free else None
 
 
-def pool_gib(free, context, chunk, drafter, vision, kv):
-    """(GiB left for experts, cache GiB) for one request of `context` tokens with `chunk` prompt tokens per forward."""
+def pool_gib(free, context, chunk, drafter, vision, kv, tail=False):
+    """(GiB left for experts, cache GiB) for one request of `context` tokens with `chunk` prompt tokens per forward.
+    `tail`: the conv blocks of ConvTailManager (conv_state.TAIL), as the pool path serves them."""
     from paiton_vllm_plugin.inkling2.cache_plan import cache_bytes
     dflash2, own = drafter == 'dflash2', bool(drafter)
     cache = cache_bytes(context, 1, chunk, kv=kv, drafter='dflash2' if dflash2 else own,
-                        conv_tail=os.environ.get('PAITON_INK2_POOL_TAIL') == '1') / 2 ** 30  # as conv_state.TAIL serves it
+                        conv_tail=tail) / 2 ** 30
     rope = context * 512 / 2 ** 30 if own else 0.0
     return (free - SMALL_FIXED_GIB + (0 if own else DRAFTER_GIB) - (DFLASH2_GIB - DRAFTER_GIB if dflash2 else 0)
             - (VISION_GIB if vision else 0) - cache - rope), cache
@@ -154,16 +160,23 @@ def all_experts_fit(free, drafter, kv, experts=EXPERTS_GIB, chunk=FULL_CHUNK, ca
     return pool_gib(free - cap_gib, FIT_CONTEXT, chunk, drafter, True, kv)[0] >= experts
 
 
+def step_ws_gib(rows):
+    """The step workspace of a prefill step of `rows` rows, GiB."""
+    (r0, w0), (r1, w1) = next((a, b) for a, b in zip(STEP_WS_GIB, STEP_WS_GIB[1:]) if rows <= b[0] or b is STEP_WS_GIB[-1])
+    return w0 + (w1 - w0) * (rows - r0) / (r1 - r0)  # shortcut: linear between served sizes; ask the library for others
+
+
 def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None):
     """(vLLM arguments, environment, plan) of the 16 GB profile; stops with the reason when it cannot run here.
     `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's."""
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
     chunk = chunk or SMALL_CHUNK
-    pool, cache = pool_gib(free, context, chunk, drafter, vision, kv)
-    if os.environ.get('PAITON_INK2_POOL_FREE'):  # plan the workspace of `chunk` rows and a fixed free share
-        (r0, w0), (r1, w1) = next((a, b) for a, b in zip(STEP_WS_GIB, STEP_WS_GIB[1:]) if chunk <= b[0] or b is STEP_WS_GIB[-1])
-        ws = w0 + (w1 - w0) * (chunk - r0) / (r1 - r0)  # shortcut: linear between served sizes; ask the library for others
-        pool += SMALL_UNCLAIMED_GIB - ws - float(os.environ['PAITON_INK2_POOL_FREE']) - (IMAGE_SCRATCH_GIB if vision else 0)
+    tail = os.environ.get('PAITON_INK2_POOL_TAIL', '1') == '1'  # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0
+    pool, cache = pool_gib(free, context, chunk, drafter, vision, kv, tail)
+    ws = step_ws_gib(chunk)
+    # shortcut: IMAGE_SCRATCH_GIB counts the scratch torch keeps cached; drop it once reserve_after_loop releases it (v1.4.0 plan)
+    pool += (SMALL_UNCLAIMED_GIB - ws - float(os.environ.get('PAITON_INK2_POOL_FREE') or SMALL_FREE_GIB)
+             - (IMAGE_SCRATCH_GIB if vision else 0))
     points = HIT[bool(drafter)]  # shortcut: the hit rates were replayed with the model's own drafter; replay with DFlash2 before the 16 GB build ships it
     hit = next((f'{a[1] + (b[1] - a[1]) * (pool - a[0]) / (b[0] - a[0]):.2f}' for a, b in zip(points, points[1:])
                 if a[0] <= pool <= b[0]), f'{points[-1][1]:.2f} or more' if pool > points[-1][0] else f'under {points[0][1]:.2f}')
@@ -197,6 +210,7 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, ch
     if not vision:
         args += ['--limit-mm-per-prompt', json.dumps({'image': 0})]
     env = dict(HSA_USERPTR_FOR_PAGED_MEM='0', PAITON_INK2_HOST_EMBED='1', PAITON_INK2_EXPERT_POOL_GIB=f'{pool:.2f}',
+               PAITON_INK2_POOL_TAIL='1' if tail else '0',  # conv_state.TAIL serves what the cache was planned for
                PAITON_INK2_KV=kv,  # the format the plan sized the cache for
                # the plan already leaves 1 GiB unclaimed (SMALL_FIXED_GIB); the allocator cap read after warm-up took that
                # GiB again and the first long prompt ran out (c16 at 15.9 GiB, 26 Nov: 14.39 GiB allowed, a 376 MiB
@@ -395,7 +409,7 @@ def main():
                              '(a 32 GB host: about 26,15.5)')
     parser.add_argument('--prefill-chunk', type=int, choices=(256, 512, 1024, 1152, 1280, 1536, 2048), default=None,
                         help=f'cards that cannot hold every expert: prompt tokens per forward (default {SMALL_CHUNK}); '
-                             '1024 reads long prompts faster and leaves about 0.95 GiB fewer experts on the card, 256 the reverse')
+                             'smaller steps read long prompts more slowly and leave a little more room for experts')
     parser.add_argument('--vision', action='store_true',
                         help='16 GB cards: load the vision tower (off there by default; 0.59 GiB less for experts)')
     parser.add_argument('--int8-attention', action='store_true',

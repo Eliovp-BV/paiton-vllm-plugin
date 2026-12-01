@@ -60,6 +60,7 @@ class Inkling2SmallCard(unittest.TestCase):
         self.assertIn('not released yet', str(stop.exception))
 
     @mock.patch.object(server, 'SMALL_CHUNK', 256)  # the plan table's 256 prompt tokens per forward
+    @mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'})  # the shipped conv rule: these numbers are from it
     def test_dflash2_drafter_takes_its_size_and_its_cache_from_the_pool(self):
         own = float(self.run_small(self.host(28, 15.6), 15.9, 32768, True, False, 'bf16')[1]['PAITON_INK2_EXPERT_POOL_GIB'])
         other = float(self.run_small(self.host(28, 15.6), 15.9, 32768, 'dflash2', False, 'bf16')[1]['PAITON_INK2_EXPERT_POOL_GIB'])
@@ -68,9 +69,12 @@ class Inkling2SmallCard(unittest.TestCase):
                                delta=0.011)
 
     @mock.patch.object(server, 'SMALL_CHUNK', 256)  # the plan table's 256 prompt tokens per forward
+    @mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'})  # the shipped conv rule: these numbers are from it
     def test_pool_matches_the_plan_table(self):
-        # PLAN.md section 1: a 15.9 GiB card keeps 9.39 GiB of experts at 32K and 8.26 at 64K with the drafter.
+        # PLAN.md section 1: a 15.9 GiB card keeps 9.39 GiB of experts at 32K and 8.26 at 64K with the drafter; since
+        # 1 Dec 2026 the plan also hands the pool what the step workspace of 256 rows and the free target leave
         for context, pool in ((32768, 9.39), (65536, 8.26)):
+            pool += server.SMALL_UNCLAIMED_GIB - server.step_ws_gib(256) - server.SMALL_FREE_GIB
             args, env, note = self.run_small(self.host(28, 15.6), 15.9, context, True, False, 'bf16')
             self.assertAlmostEqual(float(env['PAITON_INK2_EXPERT_POOL_GIB']), pool, delta=0.02)
             self.assertEqual(env['PAITON_INK2_KV'], 'bf16')  # its own format, not the 32 GB default
@@ -78,17 +82,18 @@ class Inkling2SmallCard(unittest.TestCase):
         self.assertIn('hit rate 0.9', self.run_small(self.host(28, 15.6), 15.9, 32768, True, False, 'bf16')[2])
 
     @mock.patch.object(server, 'SMALL_CHUNK', 256)  # the plan table's 256 prompt tokens per forward
+    @mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'})  # the shipped conv rule: these numbers are from it
     def test_arguments_and_environment(self):
         args, env, _ = self.run_small(self.host(28, 15.6), 15.9, 32768, True, False, 'bf16')
         self.assertEqual(args[args.index('--max-num-seqs') + 1], '1')
         self.assertEqual(args[args.index('--max-num-batched-tokens') + 1], '256')
         self.assertEqual(json.loads(args[args.index('--limit-mm-per-prompt') + 1]), {'image': 0})
         self.assertGreater(int(args[args.index('--kv-cache-memory-bytes') + 1]), 1.8 * GIB)
-        self.assertEqual((env['HSA_USERPTR_FOR_PAGED_MEM'], env['PAITON_INK2_HOST_EMBED']), ('0', '1'))
+        self.assertEqual((env['HSA_USERPTR_FOR_PAGED_MEM'], env['PAITON_INK2_HOST_EMBED'], env['PAITON_INK2_POOL_TAIL']), ('0', '1', '0'))
         vision, venv, _ = self.run_small(self.host(28, 15.6), 15.9, 32768, True, True, 'bf16')
         self.assertNotIn('--limit-mm-per-prompt', vision)
         self.assertAlmostEqual(float(env['PAITON_INK2_EXPERT_POOL_GIB']) - float(venv['PAITON_INK2_EXPERT_POOL_GIB']),
-                               server.VISION_GIB, delta=0.011)
+                               server.VISION_GIB + server.IMAGE_SCRATCH_GIB, delta=0.011)
 
     def test_dry_run_prints_the_plan_on_any_host(self):
         import contextlib
@@ -175,7 +180,7 @@ class Inkling2SmallCard(unittest.TestCase):
         default = self.dry_run('15.9')
         long = self.dry_run('15.9', '--prefill-chunk', '1024')
         pools = [float(p['environment']['PAITON_INK2_EXPERT_POOL_GIB']) for p in (default, long)]
-        self.assertAlmostEqual(pools[0] - pools[1], 0.97, delta=0.02)  # window cache of 512 more tokens (kv4)
+        self.assertAlmostEqual(pools[1] - pools[0], 0.22, delta=0.02)  # 1,280 rows: 0.12 GiB more workspace, 0.10 more cache
         argv = long['command']
         self.assertEqual(argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')], '1024')
 
