@@ -20,7 +20,9 @@ COPY models/Inkling-2-Mini/server.py models/Inkling-2-Mini/checkpoint.lock.json 
 # fails only its request). Same files as the 27B backport; the scheduler is vLLM 0.32's own plus the PR. The files they
 # replace are checked. Also vLLM PR #61724 (merged 15 Oct 2026, 19b0efce; four files in vllm/v1/core): a finished
 # request's leading null blocks are skipped when it is freed (7 ms per finished 64K request on an R9700).
-# Drop these four at the next vLLM bump that carries the PR.
+# Drop these four at the next vLLM bump that carries the PR. And vLLM PR #67153 (merged 19 Nov 2026, da7acd6f;
+# vllm/v1/engine/detokenizer.py): a request's detokenizer is primed with a short prompt tail instead of the whole
+# prompt (95 ms per turn at 248K prompt tokens, 377 ms at 1.24M, in the API process); drop it at the same bump.
 RUN printf '%s\n' \
     "d074628708ad0378e9b73502c1f3945a647c531d54102a1db9f90ba1c7f98dff  /usr/local/lib/python3.14/dist-packages/vllm/v1/kv_offload/cpu/gpu_worker.py" \
     "fa748f6f40a76e83f7ece683e90d6cdede9a069c45438cfcdcdb70ff2dd901fe  /usr/local/lib/python3.14/dist-packages/vllm/distributed/kv_transfer/kv_connector/v1/offloading_connector.py" \
@@ -30,7 +32,8 @@ RUN printf '%s\n' \
     "6d1e0d89b43e3b2ae396906b9c2f0551dbe192b60d05f8c1ca2d93a91bbbeea3  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/block_pool.py" \
     "d08315437c6b07040d1b7e12d7bd7d6e966c976a286f05a9788098cfdd9754c7  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/kv_cache_manager.py" \
     "af4164bca819f1cdc416077522a7019936fd38a523a482283eb91b08dae0e57a  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/kv_cache_utils.py" \
-    "fe38816a388bb5b615231f621adc208e3893d20349865d041cc4f646d4d89b0a  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/single_type_kv_cache_manager.py" | sha256sum -c
+    "fe38816a388bb5b615231f621adc208e3893d20349865d041cc4f646d4d89b0a  /usr/local/lib/python3.14/dist-packages/vllm/v1/core/single_type_kv_cache_manager.py" \
+    "b9e23b5714b80fbccbff3149541f690bc3ff1d41b064f27bfa7fe85b2bc15476  /usr/local/lib/python3.14/dist-packages/vllm/v1/engine/detokenizer.py" | sha256sum -c
 COPY models/Inkling-2-Mini/vllm-overlays/ /usr/local/lib/python3.14/dist-packages/
 # The folder holds the seven libraries and MANIFEST.json (sha256 and source commit of each).
 COPY --from=inkling2_libs . /opt/paiton/inkling2/lib/
