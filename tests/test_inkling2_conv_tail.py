@@ -148,7 +148,7 @@ def test_registered_and_sized():
 
 
 def test_the_expert_pool_profile_keeps_vllms_window_rule(monkeypatch):
-    # the 16 GB profile: its cache and its expert pool are sized from the plan without conv_tail (server.small_card)
+    # the expert-pool path without PAITON_INK2_POOL_TAIL=1 (=0, or vLLM started without the launcher): vLLM's window rule
     from types import SimpleNamespace
     from paiton_vllm_plugin.inkling2.cache_plan import fixed_bytes
     layer = SimpleNamespace(block_size=BS, num_kv_heads=8, head_size=1024, _dtype=torch.bfloat16, sliding_window=W)

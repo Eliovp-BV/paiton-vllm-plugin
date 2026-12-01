@@ -102,10 +102,9 @@ class ConvTailSpec(ConvStateSpec):
                    super().max_admission_blocks_per_request(max_in_flight_tokens, max_model_len))
 
 
-# The 16 GB profile (its launcher sets the expert pool) keeps the cache plan it shipped with: ConvStateSpec, vLLM's
-# window rule for the conv blocks, as cache_plan.plan() counts them without conv_tail. Its cache and its expert pool
-# are sized from that plan (29 Nov 2026: the sparse blocks would move 0.33 GiB from the cache to the pool at 32K).
-# PAITON_INK2_POOL_TAIL=1: the pool path serves ConvTailManager too, and its launcher plans the cache with conv_tail
+# The expert-pool path (the 16 GB profile; its launcher sets the pool) serves ConvTailManager when its launcher plans
+# the cache with conv_tail and says so with PAITON_INK2_POOL_TAIL=1 (the default since 1 Dec 2026). Without it, as
+# v1.3.0 shipped and as a vLLM start without the launcher: ConvStateSpec, vLLM's window rule for the conv blocks.
 TAIL = os.environ.get("PAITON_INK2_POOL_TAIL") == "1" or not float(os.environ.get("PAITON_INK2_EXPERT_POOL_GIB") or 0)
 
 # request -> the positions vLLM keeps a tail at whatever the retention interval: what its cache_blocks passes to

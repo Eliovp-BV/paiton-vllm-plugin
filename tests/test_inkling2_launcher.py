@@ -278,21 +278,20 @@ class Inkling2Launcher(unittest.TestCase):
         self.assertEqual(argv[-1], '8')
 
     def test_16gb_plan_counts_tail_and_step_workspace(self):
-        def plan(chunk, **preset):
+        def plan(chunk=1280, vision=False, **preset):
             with mock.patch.dict(os.environ, preset):
-                args, env_, _ = server.small_card(15.6, 65536, 'dflash2', False, 'kv4', need_pool=False, chunk=chunk)
-            return float(env_['PAITON_INK2_EXPERT_POOL_GIB']), int(args[args.index('--kv-cache-memory-bytes') + 1])
-        (p0, c0), (p1, c1) = plan(1280), plan(1280, PAITON_INK2_POOL_TAIL='1')
+                args, env_, _ = server.small_card(15.6, 65536, 'dflash2', vision, 'kv4', need_pool=False, chunk=chunk)
+            return (float(env_['PAITON_INK2_EXPERT_POOL_GIB']), int(args[args.index('--kv-cache-memory-bytes') + 1]),
+                    env_['PAITON_INK2_POOL_TAIL'])
+        (p0, c0, t0), (p1, c1, t1) = plan(PAITON_INK2_POOL_TAIL='0'), plan()
+        self.assertEqual((t0, t1), ('0', '1'))  # ConvTail by default; conv_state.TAIL serves what was planned
         self.assertLess(c1, c0)  # ConvTail blocks: a smaller cache, a larger pool
         self.assertAlmostEqual(p1 - p0, (c0 - c1) / 2 ** 30, delta=0.011)
-        tail = dict(PAITON_INK2_POOL_TAIL='1')
-        f45, f90 = plan(1280, PAITON_INK2_POOL_FREE='0.45', **tail)[0], plan(1280, PAITON_INK2_POOL_FREE='0.9', **tail)[0]
-        self.assertAlmostEqual(f45 - f90, 0.45, delta=0.011)
-        self.assertAlmostEqual(f45, p1 + server.SMALL_UNCLAIMED_GIB - 0.883 - 0.45, delta=0.011)  # 1,280 rows as served
-        self.assertGreater(plan(1024, PAITON_INK2_POOL_FREE='0.45', **tail)[0], f45)  # a smaller workspace
-        with mock.patch.dict(os.environ, PAITON_INK2_POOL_FREE='0.45', **tail):  # --vision: tower and image scratch
-            seen = float(server.small_card(15.6, 65536, 'dflash2', True, 'kv4', need_pool=False, chunk=1280)[1]['PAITON_INK2_EXPERT_POOL_GIB'])
-        self.assertAlmostEqual(f45 - seen, server.VISION_GIB + server.IMAGE_SCRATCH_GIB, delta=0.011)
+        self.assertAlmostEqual(plan(PAITON_INK2_POOL_FREE='0.45')[0] - p1, server.SMALL_FREE_GIB - 0.45, delta=0.011)
+        base = server.pool_gib(15.6, 65536, 1280, 'dflash2', False, 'kv4', tail=True)[0]
+        self.assertAlmostEqual(p1, base + server.SMALL_UNCLAIMED_GIB - 0.883 - server.SMALL_FREE_GIB, delta=0.011)  # as served
+        self.assertGreater(plan(1024)[0], p1)  # a smaller workspace
+        self.assertAlmostEqual(p1 - plan(vision=True)[0], server.VISION_GIB + server.IMAGE_SCRATCH_GIB, delta=0.011)
 
     def test_w3_image_starts_with_its_settings(self):
         from paiton_vllm_plugin.inkling2 import w3x
