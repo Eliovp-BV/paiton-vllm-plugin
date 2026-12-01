@@ -82,3 +82,8 @@ def register() -> None:
     from . import vram_cap
 
     vram_cap.install()
+
+    # Token ids of long message parts kept between turns (PAITON_INK2_RENDER_CACHE_MCHARS, 0 = off; exact)
+    from . import render_cache
+
+    render_cache.install()
