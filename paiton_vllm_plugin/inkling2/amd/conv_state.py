@@ -105,7 +105,8 @@ class ConvTailSpec(ConvStateSpec):
 # The 16 GB profile (its launcher sets the expert pool) keeps the cache plan it shipped with: ConvStateSpec, vLLM's
 # window rule for the conv blocks, as cache_plan.plan() counts them without conv_tail. Its cache and its expert pool
 # are sized from that plan (29 Nov 2026: the sparse blocks would move 0.33 GiB from the cache to the pool at 32K).
-TAIL = not float(os.environ.get("PAITON_INK2_EXPERT_POOL_GIB") or 0)
+# PAITON_INK2_POOL_TAIL=1: the pool path serves ConvTailManager too, and its launcher plans the cache with conv_tail
+TAIL = os.environ.get("PAITON_INK2_POOL_TAIL") == "1" or not float(os.environ.get("PAITON_INK2_EXPERT_POOL_GIB") or 0)
 
 # request -> the positions vLLM keeps a tail at whatever the retention interval: what its cache_blocks passes to
 # reachable_block_mask as reachable_boundaries (the replay boundaries of the prompt and a shared-prefix junction)
