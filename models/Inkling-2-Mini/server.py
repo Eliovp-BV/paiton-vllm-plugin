@@ -417,9 +417,10 @@ def main():
                              'decode, a small measurable change of the output distribution (KL +0.003)')
     parser.add_argument('--fast', action='store_true',
                         help='opt-in, 32 GB cards: the measured fast settings ('
-                             + ', '.join(f'{k}={v}' for k, v in FAST.items()) + '): prefill about 6 %% faster, '
-                             '4.6 %% more check steps at one request, exact, auto context about 859K tokens instead of '
-                             '1,048,576; `docker run -e NAME=value` sets or overrides one alone')
+                             + ', '.join(f'{k}={v}' for k, v in FAST.items()) + '): prefill about 6 %% faster, exact, '
+                             'auto context about 859K tokens instead of 1,048,576; PAITON_INK2_DRAFTS_1 only where the '
+                             'draft policy is off (the policy sizes drafts per request); `docker run -e NAME=value` '
+                             'sets or overrides one alone')
     parser.add_argument('--fp8-prefill', action='store_true',
                         help='opt-in, 32 GB cards: faster prefill with 8-bit prompt steps; works alone or with --fast')
     parser.add_argument('--w3x', metavar='DIR', default=None,
@@ -577,8 +578,13 @@ def main():
                             # the 27B 0.32 images, plugin 67ddb9f); without it nothing else changes
                             TVM_FFI_DISABLE_TORCH_C_DLPACK='1').items():
         os.environ.setdefault(name, value)
+    policy = os.environ.get('PAITON_INK2_DRAFT_POLICY') == '1'
+    if policy and os.environ.get('PAITON_INK2_DRAFTS_1'):
+        print(json.dumps({'note': 'PAITON_INK2_DRAFTS_1 has no effect while the draft policy is on (32 GB default); '
+                                  'PAITON_INK2_DRAFT_POLICY=0 turns the policy off'}), flush=True)
     for name, value in (W3_FAST if w3_image else FAST if args.fast else {}).items():
-        os.environ.setdefault(name, value)
+        if not (policy and name == 'PAITON_INK2_DRAFTS_1'):  # the policy sizes the drafts per request instead
+            os.environ.setdefault(name, value)
     # the lossy settings are named too when `docker run -e` sets them on the main image (PAITON_INK2_PROJ only here)
     fast = {name: os.environ[name] for name in (*FAST, 'PAITON_RUNNER_GLUE_ACCEPT', *(('PAITON_INK2_PROJ',) if w3_image else ()),
                                                 *FAST_PATHS) if os.environ.get(name)}

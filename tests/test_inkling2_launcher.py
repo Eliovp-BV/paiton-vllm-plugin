@@ -212,6 +212,13 @@ class Inkling2Launcher(unittest.TestCase):
         self.assertEqual(table(self.started(PAITON_INK2_DRAFT_POLICY='1')[0]), [[1, 1, 7]])
         self.assertEqual(table(self.started('--fast', PAITON_INK2_DRAFT_POLICY='1')[0]), [[1, 1, 7]])
         self.assertEqual(table(self.started(PAITON_INK2_DRAFT_POLICY='0')[0]), [[1, 1, 5], [2, 4, 4]])
+        # --fast under the policy sets only its prefill chunk: the policy sizes the drafts (v1.3.0 named DRAFTS_1=4)
+        _, lines = self.started('--fast', PAITON_INK2_DRAFT_POLICY='1')
+        self.assertEqual(next(line['fast_profile'] for line in lines if 'fast_profile' in line),
+                         {'PAITON_INK2_PREFILL_CHUNK': server.FAST['PAITON_INK2_PREFILL_CHUNK']})
+        self.assertFalse([line for line in lines if 'note' in line])
+        _, lines = self.started(PAITON_INK2_DRAFT_POLICY='1', PAITON_INK2_DRAFTS_1='4')  # set by hand: said, not used
+        self.assertTrue([line for line in lines if 'DRAFTS_1' in line.get('note', '')])
 
     def test_fast_is_one_switch_over_separate_variables(self):
         def parts(argv):
@@ -435,7 +442,7 @@ class Inkling2Launcher(unittest.TestCase):
             self.assertEqual(os.environ.get('PAITON_INK2_W3X'), None)  # the test's own environment is restored
             self.assertIn('8.90 GiB of experts', next(line['w3x'] for line in lines if 'w3x' in line))
             self.assertEqual(next(line['fast_profile'] for line in lines if 'fast_profile' in line),
-                             {**server.FAST, 'PAITON_INK2_W3X': root})
+                             {'PAITON_INK2_PREFILL_CHUNK': server.FAST['PAITON_INK2_PREFILL_CHUNK'], 'PAITON_INK2_W3X': root})  # policy on
             # all 3-bit: 5.69 GiB less of experts, so a card with 20 GiB free holds them all beside the 32 GB path's
             # 2,048-token steps and 1 GiB cap (no 16 GB profile)
             argv, lines = self.started('--w3x', root, '--dry-run', '20.0')
