@@ -220,6 +220,22 @@ class Inkling2Launcher(unittest.TestCase):
         _, lines = self.started(PAITON_INK2_DRAFT_POLICY='1', PAITON_INK2_DRAFTS_1='4')  # set by hand: said, not used
         self.assertTrue([line for line in lines if 'DRAFTS_1' in line.get('note', '')])
 
+    def test_fp8_prefill_needs_its_libraries(self):
+        with tempfile.TemporaryDirectory() as lib:
+            libs = {k: f'{lib}/{n}_gfx1201.so' for k, n in (('PAITON_INK2_OPS_SO', 'inkling2_ops'),
+                                                             ('PAITON_INK2_MOE_SO', 'inkling2_moe'),
+                                                             ('PAITON_INK2_ATTN_SO', 'inkling2_attn'))}
+            with self.assertRaises(SystemExit) as stop:  # the 3-bit image: refused before the download
+                self.started('--fp8-prefill', PAITON_INK2_IMAGE='w3', **libs)
+            self.assertIn('3-bit image', str(stop.exception))
+            with self.assertRaises(SystemExit) as stop:  # main image without the 8-bit files
+                self.started('--fp8-prefill', **libs)
+            self.assertIn('inkling2_moe_fp8_gfx1201.so', str(stop.exception))
+            for path in libs.values():
+                Path(path.replace('_gfx1201.so', '_fp8_gfx1201.so')).touch()
+            argv, _ = self.started('--fp8-prefill', **libs)
+            self.assertIn('--model', argv)
+
     def test_fast_is_one_switch_over_separate_variables(self):
         def parts(argv):
             config = json.loads(argv[argv.index('--speculative-config') + 1])

@@ -464,6 +464,14 @@ def main():
         if not planned or len(host) != 2 or min(host) <= 0:
             parser.error('--plan-host MEM_GIB,GTT_GIB needs --dry-run FREE_GIB and two numbers of GiB')
     w3_image = os.environ.get('PAITON_INK2_IMAGE') == 'w3'
+    if args.fp8_prefill:  # before the download: without its libraries the server would stop only after it
+        if w3_image:
+            raise SystemExit('--fp8-prefill is for the main image; the 3-bit image has no 8-bit prompt libraries')
+        missing = [path for path in (os.environ[k].replace('_gfx1201.so', '_fp8_gfx1201.so') for k in
+                                     ('PAITON_INK2_OPS_SO', 'PAITON_INK2_MOE_SO', 'PAITON_INK2_ATTN_SO') if k in os.environ)
+                   if not os.path.isfile(path)]
+        if missing:
+            raise SystemExit(f'--fp8-prefill: this image lacks {", ".join(missing)}')
     if args.w3x:
         os.environ['PAITON_INK2_W3X'] = args.w3x
     w3_download = w3_image and not os.environ.get('PAITON_INK2_W3X')  # a folder of the user's wins
