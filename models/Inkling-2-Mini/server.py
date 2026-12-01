@@ -86,6 +86,16 @@ SMALL_CHUNK = 512
 FULL_CHUNK = 2048        # the 32 GB path's default --max-num-batched-tokens (command() reads it)
 SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
+# PAITON_INK2_POOL_FREE=<GiB>: the plan counts the step workspace of the largest prefill step (native_step.reserve)
+# and keeps this much VRAM free at the peak. SMALL_FIXED_GIB leaves 1.42 GiB for that
+# workspace plus the free VRAM (served at 15.9 GiB, 30 Nov: 1.38 / 1.45 / 1.42 at 512 / 1,024 / 2,048 rows).
+# Measured best: PAITON_INK2_POOL_FREE=0.45 with --prefill-chunk 1280 (0.47 GiB free at the peak, decode as at 1,024).
+SMALL_UNCLAIMED_GIB = 1.42
+STEP_WS_GIB = ((506, 0.491), (1024, 0.759), (1280, 0.883), (2048, 1.256))  # (rows, GiB) as served
+# --vision: the image encoder's scratch for the largest image, made in vLLM's profile run before the step workspace
+# exists. reserve_after_loop() hands it the step workspace, but torch keeps the freed 0.42 GiB cached, so it stays used
+# (1 Dec 2026, chunk 1,280, POOL_FREE 0.45: 0.02 GiB free with --vision against 0.42 without).
+IMAGE_SCRATCH_GIB = 449896704 / 2 ** 30
 DRAFTER_GIB, DFLASH2_GIB, VISION_GIB = 0.69, 0.92, 0.59
 EXPERTS_GIB, EMBED_GIB = 14.59, 0.86  # every expert keeps a host copy for the pool to fetch from; the embedding moves too
 SERVER_HOST_GIB = 8.0    # the server's own unpinned host memory while it loads
@@ -131,7 +141,8 @@ def pool_gib(free, context, chunk, drafter, vision, kv):
     """(GiB left for experts, cache GiB) for one request of `context` tokens with `chunk` prompt tokens per forward."""
     from paiton_vllm_plugin.inkling2.cache_plan import cache_bytes
     dflash2, own = drafter == 'dflash2', bool(drafter)
-    cache = cache_bytes(context, 1, chunk, kv=kv, drafter='dflash2' if dflash2 else own) / 2 ** 30
+    cache = cache_bytes(context, 1, chunk, kv=kv, drafter='dflash2' if dflash2 else own,
+                        conv_tail=os.environ.get('PAITON_INK2_POOL_TAIL') == '1') / 2 ** 30  # as conv_state.TAIL serves it
     rope = context * 512 / 2 ** 30 if own else 0.0
     return (free - SMALL_FIXED_GIB + (0 if own else DRAFTER_GIB) - (DFLASH2_GIB - DRAFTER_GIB if dflash2 else 0)
             - (VISION_GIB if vision else 0) - cache - rope), cache
@@ -149,6 +160,10 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, ch
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
     chunk = chunk or SMALL_CHUNK
     pool, cache = pool_gib(free, context, chunk, drafter, vision, kv)
+    if os.environ.get('PAITON_INK2_POOL_FREE'):  # plan the workspace of `chunk` rows and a fixed free share
+        (r0, w0), (r1, w1) = next((a, b) for a, b in zip(STEP_WS_GIB, STEP_WS_GIB[1:]) if chunk <= b[0] or b is STEP_WS_GIB[-1])
+        ws = w0 + (w1 - w0) * (chunk - r0) / (r1 - r0)  # shortcut: linear between served sizes; ask the library for others
+        pool += SMALL_UNCLAIMED_GIB - ws - float(os.environ['PAITON_INK2_POOL_FREE']) - (IMAGE_SCRATCH_GIB if vision else 0)
     points = HIT[bool(drafter)]  # shortcut: the hit rates were replayed with the model's own drafter; replay with DFlash2 before the 16 GB build ships it
     hit = next((f'{a[1] + (b[1] - a[1]) * (pool - a[0]) / (b[0] - a[0]):.2f}' for a, b in zip(points, points[1:])
                 if a[0] <= pool <= b[0]), f'{points[-1][1]:.2f} or more' if pool > points[-1][0] else f'under {points[0][1]:.2f}')
@@ -378,7 +393,7 @@ def main():
     parser.add_argument('--plan-host', metavar='MEM_GIB,GTT_GIB', default=None,
                         help='with --dry-run FREE_GIB: plan for a host with this much MemAvailable and GTT room '
                              '(a 32 GB host: about 26,15.5)')
-    parser.add_argument('--prefill-chunk', type=int, choices=(256, 512, 1024), default=None,
+    parser.add_argument('--prefill-chunk', type=int, choices=(256, 512, 1024, 1152, 1280, 1536, 2048), default=None,
                         help=f'cards that cannot hold every expert: prompt tokens per forward (default {SMALL_CHUNK}); '
                              '1024 reads long prompts faster and leaves about 0.95 GiB fewer experts on the card, 256 the reverse')
     parser.add_argument('--vision', action='store_true',
@@ -466,6 +481,12 @@ def main():
             need = free + experts - room
             raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
+        seqs = [a.split('=', 1)[1] if '=' in a else b for a, b in zip(extra, [*extra[1:], ''])
+                if a.split('=', 1)[0].replace('_', '-') == '--max-num-seqs']
+        if seqs and int(seqs[-1]) > 1:  # later arguments win in vLLM, so this would override the plan's 1
+            raise SystemExit(f'--max-num-seqs {seqs[-1]}: a card that cannot hold every expert serves one request at a time '
+                             f'(this card has {free:.1f} GiB free VRAM; its cache and expert pool are planned for one '
+                             "request); more requests wait in vLLM's queue")
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
                                       need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk)
         print(json.dumps({'card_profile': note}), flush=True)
