@@ -662,6 +662,16 @@ class Rocm10LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('n-gram co-drafting (PAITON_NGRAM_CODRAFT) is not available', result.stderr)
 
+    def test_token_cache_switch_forwarded_only_when_set_on_host(self):
+        self.assertFalse(any(item.startswith('PAITON_TOKCACHE') for item in self.command()))   # image default
+        for state in ('0', 'check'):
+            with self.subTest(state=state):
+                self.environment['PAITON_TOKCACHE'] = state
+                command = self.command()
+                item = 'PAITON_TOKCACHE=' + state
+                self.assertEqual(command[command.index(item) - 1], '-e')
+                self.assertLess(command.index(item), command.index(launcher.IMAGES['65k']))
+
     def test_w3a4_65k_defaults_to_thinking_off(self):
         self.assertNotIn('--default-chat-template-kwargs', self.engine(self.command()))
         w3rot = self.root / 'w3rot thinking'
