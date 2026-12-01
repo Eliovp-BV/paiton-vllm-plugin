@@ -135,7 +135,7 @@ cd paiton-vllm-plugin
 ```
 
 Already cloned it? Run `git pull` in your checkout. The launcher pins the **30 November r7** image,
-`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:{{DIGEST}}`, and Docker pulls it on the first
+`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b`, and Docker pulls it on the first
 start ([what changed](REFERENCE.md#release-notes-30-november-2026)). r7 is r6 plus one layer of 0.5 MB: with r6 on the
 machine, Docker downloads only that layer. From r5 or older, Docker downloads most of the image again. r6 still runs
 with this launcher and `--image`. Earlier releases run with the launcher of the r5 tag:

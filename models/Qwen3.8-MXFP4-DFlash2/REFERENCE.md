@@ -27,7 +27,7 @@ with the launcher of the r5 tag ([how](README.md#mxfp4-on-r5)).
 
 ### Release notes: 30 November 2026 (image r7, current)
 
-The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7` (`sha256:{{DIGEST}}`) is r6 plus one
+The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7` (`sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b`) is r6 plus one
 layer of 0.5 MB with two kernel changes. Base image, vLLM, weights and launch settings are r6's: for every documented
 mode the launcher builds the same Docker command for r7 as for r6, apart from the image. Update this repository to get
 the launcher that selects r7; with r6 on the machine Docker downloads only the new layer.

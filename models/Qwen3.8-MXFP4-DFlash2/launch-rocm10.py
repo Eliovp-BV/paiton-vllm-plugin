@@ -23,7 +23,7 @@ IMAGES = {
     # compile-cache seed. Older images run with the launcher at OLDER_IMAGES_LAUNCHER_TAG.
     # The 30 November release (r7): r6 plus one layer: the multi-row side projection in the 3-bit layers from 16 decode
     # rows on, and the KV4 decode kernel that unpacks each key tile once (klds3). Launch settings are r6's.
-    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:{{DIGEST}}',
+    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b',
     '200k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm10-vllm029-200k-20260918-r2@sha256:32dab97330ea84b86967537d25f91878c30f21ff844f71369508c5a049b89178',
 }
 PREVIOUS_IMAGES = {
