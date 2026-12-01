@@ -131,6 +131,28 @@ def amd_cards():
             continue
 
 
+GPU_HELP = ('pass --device /dev/kfd and --device /dev/dri (or one render node), add --group-add video --group-add '
+            'render, and leave ROCR_VISIBLE_DEVICES / HIP_VISIBLE_DEVICES unset or naming a card')
+
+
+def gpu_problem(dri=Path('/dev/dri'), kfd='/dev/kfd'):
+    """A plain message when this process cannot reach an AMD GPU, else None. Without one vLLM falls back to its V1 model
+    runner and stops with "Model Runner V1 does not support: dspark speculative decoding" (reported 29 Nov 2026)."""
+    for name in ('ROCR_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES'):
+        if name in os.environ and os.environ[name].strip() in ('', '-1'):
+            return f'no GPU visible: {name}={os.environ[name]!r} hides every card; {GPU_HELP}'
+    if not os.path.exists(kfd):
+        return f'no GPU visible: {kfd} is missing in this container; {GPU_HELP}'
+    if not os.access(kfd, os.R_OK | os.W_OK):
+        return f'no GPU visible: this user cannot open {kfd}; {GPU_HELP}'
+    nodes = [dri / dev.parent.name for dev in amd_cards() if (dri / dev.parent.name).exists()]
+    if not nodes:
+        return f'no GPU visible: no AMD render node under {dri}; {GPU_HELP}'
+    if not any(os.access(node, os.R_OK | os.W_OK) for node in nodes):
+        return f'no GPU visible: this user cannot open {", ".join(map(str, nodes))}; {GPU_HELP}'
+    return None
+
+
 def card_free_gib(dri=Path('/dev/dri')):
     """Free VRAM of the smallest AMD card this process can open (a container has only its own render nodes).
     Integrated GPUs (under 8 GiB of VRAM, such as the one in Ryzen 7000/9000 desktop CPUs) do not count."""
@@ -487,6 +509,8 @@ def main():
             raise SystemExit(f'--w3x: {error}') from None
         print(json.dumps({'w3x': f'{len(layers)} of {w3x.LAYERS} expert layers 3-bit from {os.environ["PAITON_INK2_W3X"]}: '
                                  f'{experts:.2f} GiB of experts on the card instead of {EXPERTS_GIB}'}), flush=True)
+    if not args.download_only and args.dry_run is None and (problem := gpu_problem()):
+        raise SystemExit(problem)  # before the download and before vLLM: its own error names something else
     free = None if args.download_only else args.dry_run if planned else card_free_gib()
     kv = args.kv_cache or os.environ.get('PAITON_INK2_KV', KV_CACHE)
     # the switch counts the real expert bytes: smaller 3-bit experts leave the same room for the rest

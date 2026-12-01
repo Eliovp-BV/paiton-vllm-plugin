@@ -70,6 +70,7 @@ class Inkling2Launcher(unittest.TestCase):
                                        '/draft' if lock is not server.LOCK else '/checkpoint')
         with mock.patch.dict(os.environ, {server.DFLASH2_SO: __file__} if library else {}), \
                 mock.patch.object(server, 'prepare', prepare), mock.patch.object(server, 'card_free_gib', return_value=None), \
+                mock.patch.object(server, 'gpu_problem', return_value=None), \
                 mock.patch.object(server.os, 'execv') as execv, mock.patch.object(server.sys, 'argv', ['server.py', *arguments]):
             if not library:
                 os.environ.pop(server.DFLASH2_SO, None)
@@ -147,6 +148,7 @@ class Inkling2Launcher(unittest.TestCase):
         preset = {server.DFLASH2_SO: __file__, **preset}  # the default drafter's library, as the image sets it
         with mock.patch.dict(os.environ, preset), mock.patch.object(server, 'prepare', return_value='/checkpoint'), \
                 mock.patch.object(server, 'card_free_gib', return_value=None), \
+                mock.patch.object(server, 'gpu_problem', return_value=None), \
                 mock.patch.object(server.os, 'execv') as execv, \
                 mock.patch.object(server.sys, 'argv', ['server.py', *arguments]):
             if 'PAITON_INK2_KV' not in preset:
@@ -198,6 +200,7 @@ class Inkling2Launcher(unittest.TestCase):
         with mock.patch.dict(os.environ, {server.DFLASH2_SO: __file__, **preset}), \
                 mock.patch.object(server, 'prepare', prepare or mock.Mock(return_value='/checkpoint')), \
                 mock.patch.object(server, 'card_free_gib', return_value=None), \
+                mock.patch.object(server, 'gpu_problem', return_value=None), \
                 mock.patch.object(server.os, 'execv') as execv, \
                 mock.patch('builtins.print', side_effect=lambda line, **_: lines.append(json.loads(line))), \
                 mock.patch.object(server.sys, 'argv', ['server.py', *arguments]):
@@ -219,6 +222,30 @@ class Inkling2Launcher(unittest.TestCase):
         self.assertFalse([line for line in lines if 'note' in line])
         _, lines = self.started(PAITON_INK2_DRAFT_POLICY='1', PAITON_INK2_DRAFTS_1='4')  # set by hand: said, not used
         self.assertTrue([line for line in lines if 'DRAFTS_1' in line.get('note', '')])
+
+    def test_gpu_problem_names_what_is_missing(self):
+        with tempfile.TemporaryDirectory() as root:
+            kfd, dri, sysfs = Path(root, 'kfd'), Path(root, 'dri'), Path(root, 'sys')
+            dri.mkdir()
+            dev = sysfs / 'renderD128' / 'device'
+            dev.mkdir(parents=True)
+            (dev / 'vendor').write_text('0x1002')
+            with mock.patch.dict(os.environ, clear=False), mock.patch.object(server, 'amd_cards', lambda: [dev]):
+                for name in ('ROCR_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES'):
+                    os.environ.pop(name, None)
+                self.assertIn('kfd is missing', server.gpu_problem(dri, str(kfd)))
+                kfd.touch()
+                self.assertIn('no AMD render node', server.gpu_problem(dri, str(kfd)))
+                (dri / 'renderD128').touch()
+                self.assertIsNone(server.gpu_problem(dri, str(kfd)))
+                os.environ['ROCR_VISIBLE_DEVICES'] = ''
+                self.assertIn('ROCR_VISIBLE_DEVICES', server.gpu_problem(dri, str(kfd)))
+        with mock.patch.object(server, 'gpu_problem', return_value='no GPU visible: test'), \
+                mock.patch.object(server, 'prepare') as prepare, mock.patch.object(server.sys, 'argv', ['server.py']):
+            with self.assertRaises(SystemExit) as stop:
+                server.main()
+        self.assertIn('no GPU visible', str(stop.exception))
+        prepare.assert_not_called()  # before the download
 
     def test_fp8_prefill_needs_its_libraries(self):
         with tempfile.TemporaryDirectory() as lib:
