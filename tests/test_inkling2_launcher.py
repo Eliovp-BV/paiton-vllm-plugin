@@ -267,6 +267,30 @@ class Inkling2Launcher(unittest.TestCase):
             self.started('--fp8-prefill', '--dry-run', '15.9')
         self.assertIn('32 GB', str(stop.exception))
 
+    def test_16gb_plan_serves_one_request(self):
+        for seqs in (('--max-num-seqs', '4'), ('--max-num-seqs=2',), ('--max_num_seqs', '8')):
+            with self.subTest(seqs=seqs), self.assertRaises(SystemExit) as stop:
+                self.started('--dry-run', '15.6', *seqs)
+            self.assertIn('one request at a time', str(stop.exception))
+        argv, _ = self.started('--dry-run', '15.6', '--max-num-seqs', '1')
+        self.assertEqual(argv[len(argv) - 1 - argv[::-1].index('--max-num-seqs') + 1], '1')
+        argv, _ = self.started('--dry-run', '31.8', '--max-num-seqs', '8')  # the 32 GB start takes it
+        self.assertEqual(argv[-1], '8')
+
+    def test_16gb_plan_counts_tail_and_step_workspace(self):
+        def plan(chunk, **preset):
+            with mock.patch.dict(os.environ, preset):
+                args, env_, _ = server.small_card(15.6, 65536, 'dflash2', False, 'kv4', need_pool=False, chunk=chunk)
+            return float(env_['PAITON_INK2_EXPERT_POOL_GIB']), int(args[args.index('--kv-cache-memory-bytes') + 1])
+        (p0, c0), (p1, c1) = plan(1280), plan(1280, PAITON_INK2_POOL_TAIL='1')
+        self.assertLess(c1, c0)  # ConvTail blocks: a smaller cache, a larger pool
+        self.assertAlmostEqual(p1 - p0, (c0 - c1) / 2 ** 30, delta=0.011)
+        tail = dict(PAITON_INK2_POOL_TAIL='1')
+        f45, f90 = plan(1280, PAITON_INK2_POOL_FREE='0.45', **tail)[0], plan(1280, PAITON_INK2_POOL_FREE='0.9', **tail)[0]
+        self.assertAlmostEqual(f45 - f90, 0.45, delta=0.011)
+        self.assertAlmostEqual(f45, p1 + server.SMALL_UNCLAIMED_GIB - 0.883 - 0.45, delta=0.011)  # 1,280 rows as served
+        self.assertGreater(plan(1024, PAITON_INK2_POOL_FREE='0.45', **tail)[0], f45)  # a smaller workspace
+
     def test_w3_image_starts_with_its_settings(self):
         from paiton_vllm_plugin.inkling2 import w3x
         w3x._layers.cache_clear()

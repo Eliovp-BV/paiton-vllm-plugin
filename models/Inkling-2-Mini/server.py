@@ -477,6 +477,12 @@ def main():
             need = free + experts - room
             raise SystemExit(f'--w3x: 3-bit experts need {need:.1f} GiB free VRAM '
                              f'(every expert on the card), this card has {free:.1f}; the expert pool does not take them')
+        seqs = [a.split('=', 1)[1] if '=' in a else b for a, b in zip(extra, [*extra[1:], ''])
+                if a.split('=', 1)[0].replace('_', '-') == '--max-num-seqs']
+        if seqs and int(seqs[-1]) > 1:  # later arguments win in vLLM, so this would override the plan's 1
+            raise SystemExit(f'--max-num-seqs {seqs[-1]}: a card that cannot hold every expert serves one request at a time '
+                             f'(this card has {free:.1f} GiB free VRAM; its cache and expert pool are planned for one '
+                             "request); more requests wait in vLLM's queue")
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
                                       need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk)
         print(json.dumps({'card_profile': note}), flush=True)
