@@ -23,10 +23,15 @@ IMAGES = {
     # compile-cache seed. Older images run with the launcher at OLDER_IMAGES_LAUNCHER_TAG.
     # The 30 November release (r7): r6 plus one layer: the multi-row side projection in the 3-bit layers from 16 decode
     # rows on, and the KV4 decode kernel that unpacks each key tile once (klds3). Launch settings are r6's.
-    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b',
+    # The 1 December release (r8): r7 plus the prompt token-id cache in the API server (PAITON_TOKCACHE, on in the
+    # image): a follow-up turn encodes only the new part of a long conversation, and each request's detokenizer starts
+    # from a short prompt tail. Everything else, the native libraries and the compile-cache seed included, is r7's.
+    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261201-r8@{{PIN:R8_DIGEST}}',
     '200k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm10-vllm029-200k-20260918-r2@sha256:32dab97330ea84b86967537d25f91878c30f21ff844f71369508c5a049b89178',
 }
 PREVIOUS_IMAGES = {
+    # the 30 November release (r7): runs with this launcher and gets the same settings as r8, without the token-id cache
+    '20261130-r7': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b',
     # the 24 November release (r6): runs with this launcher and gets the same settings as r7
     '20261124-r6': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261124-r6@sha256:e96b59ecd4de5fd27859469f99e2d90393561dcfcd53ccdd197d87bc6f10555a',
     # the 23 November release (r5): r4 plus prefix-cache hits that keep the previous prompt's tail in --mode long-kv4;
@@ -208,6 +213,7 @@ OLDER_IMAGES_LAUNCHER_TAG = 'qwen38-rocm10-vllm029-20261123-r5'
 REFUSE_MXFP4_ON_VLLM032 = True
 # Published image digests, so a reference by digest alone (without the tag) is recognised like its tag.
 IMAGES_BY_RELEASE_DIGEST = {
+    '20261130-r7': 'sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b',
     '20261123-r5': 'sha256:9c28a28e336a5b359a147d2d19e9981fab560755a6db64f51b367974abedf121',
     '20261119-r4': 'sha256:e43170cdfd93526f5141b82e57e4e22cdd734dc62c94704b8cc30f533015ab17',
     '20261118-r3': 'sha256:c2b1fefa491e3187171b90f6e80af105c110258a65fe15ed9b7c026827e4bf1c',
