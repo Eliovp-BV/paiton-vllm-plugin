@@ -22,13 +22,16 @@ bash models/Qwen3.8-MXFP4-DFlash2/run-3bit.sh --mode long-kv4
 [What you get](#what-you-get) · [Set up](#set-up) · [Ways to run](#ways-to-run) · [Options](#advanced-options) ·
 [Benchmarks](#current-benchmark-results) · [Earlier releases](#run-an-earlier-release)
 
-**Current release: 24 November.** Image r6 with the 7 November 3-bit weights (revision
-`aee42dfdb78e851462743120a575bf2d6f7b9882`, unchanged, nothing new to download). r6 runs on ROCm 10.2.0, vLLM 0.32.0,
-PyTorch 2.14.0 and Python 3.14 (r5: ROCm 10.0, vLLM 0.29, Python 3.12). In `--mode long-kv4` an agent conversation at
-about 200K tokens of context decodes 12.2 to 12.8 % faster per draft step than on r5, and a 120K-token prompt asked
-again from the RAM tier gets its first token after 0.33 to 0.34 s instead of 1.10 to 1.12 s
-([release notes](REFERENCE.md#release-notes-24-november-2026)). r6 serves the 3-bit weights only; the MXFP4 rows run
-on image r5 ([how](#mxfp4-on-r5)). The 18 November image r3 made prompt reading faster: a
+**Current release: 30 November.** Image r7 with the 7 November 3-bit weights (revision
+`aee42dfdb78e851462743120a575bf2d6f7b9882`, unchanged, nothing new to download). r7 is r6 with two kernel changes:
+with four requests at once it decodes 1.1 % faster per draft step than r6, with eight requests 2.0 % faster, and in
+`--mode long-kv4` an agent conversation at about 200K tokens decodes 1.6 % faster. One request at a time runs as fast
+as on r6, and the greedy answers are r6's ([release notes](REFERENCE.md#release-notes-30-november-2026)). The
+24 November image r6 moved the 27B to ROCm 10.2.0, vLLM 0.32.0, PyTorch 2.14.0 and Python 3.14 (r5: ROCm 10.0,
+vLLM 0.29, Python 3.12). On r6 an agent conversation at about 200K tokens of context in `--mode long-kv4` decodes 12.2
+to 12.8 % faster per draft step than on r5, and a 120K-token prompt asked again from the RAM tier gets its first token
+after 0.33 to 0.34 s instead of 1.10 to 1.12 s ([r6 release notes](REFERENCE.md#release-notes-24-november-2026)). r7
+and r6 serve the 3-bit weights only; the MXFP4 rows run on image r5 ([how](#mxfp4-on-r5)). The 18 November image r3 made prompt reading faster: a
 112 to 523-token prompt gets its first token 4 to 17 % sooner, and `--mode long-kv4` reads a new 228K-token prompt in
 99 s instead of 103 s. One request decodes about 1 % faster than on r2, with the same greedy output, token for token
 ([measured](HISTORY.md#image-r3)). If your 3-bit download is older than 7 November, run
@@ -131,10 +134,11 @@ git clone --depth 1 https://github.com/Eliovp-BV/paiton-vllm-plugin.git
 cd paiton-vllm-plugin
 ```
 
-Already cloned it? Run `git pull` in your checkout. The launcher pins the **24 November r6** image,
-`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261124-r6@sha256:e96b59ecd4de5fd27859469f99e2d90393561dcfcd53ccdd197d87bc6f10555a`, and Docker pulls it on the first
-start ([what changed](REFERENCE.md#release-notes-24-november-2026)). r6 is built on a new base image, so Docker
-downloads most of it again even if you have r5. Earlier releases run with the launcher of the r5 tag:
+Already cloned it? Run `git pull` in your checkout. The launcher pins the **30 November r7** image,
+`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:{{DIGEST}}`, and Docker pulls it on the first
+start ([what changed](REFERENCE.md#release-notes-30-november-2026)). r7 is r6 plus one layer of 0.5 MB: with r6 on the
+machine, Docker downloads only that layer. From r5 or older, Docker downloads most of the image again. r6 still runs
+with this launcher and `--image`. Earlier releases run with the launcher of the r5 tag:
 [run an earlier release](HISTORY.md#run-an-earlier-release).
 
 <a id="mxfp4-on-r5"></a>

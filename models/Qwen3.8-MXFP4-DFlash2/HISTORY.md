@@ -488,8 +488,19 @@ Moved from the quickstart on 7 October 2026; the quickstart keeps only current r
 
 ### Run an earlier release
 
-The launcher of the current release runs image r6 and refuses r5 and every earlier image. Those run with the launcher
-of the r5 release: check out its tag first.
+The launcher of the current release runs image r7. It also runs r6, with the same settings as r7: add `--image` with
+r6's reference to the command of your row, no checkout needed.
+
+```bash
+# 24 November r6: every row of the current release
+export PAITON_CACHE_DIR="$PWD/runtime-cache/qwen38-rocm102-20261124"
+mkdir -p "$PAITON_CACHE_DIR"
+bash models/Qwen3.8-MXFP4-DFlash2/run-3bit.sh --mode long-kv4 \
+  --image ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261124-r6@sha256:e96b59ecd4de5fd27859469f99e2d90393561dcfcd53ccdd197d87bc6f10555a
+```
+
+The launcher refuses r5 and every earlier image. Those run with the launcher of the r5 release: check out its tag
+first.
 
 ```bash
 git fetch origin tag qwen38-rocm10-vllm029-20261123-r5

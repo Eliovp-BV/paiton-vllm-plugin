@@ -3,7 +3,7 @@
 Start with the [quickstart](README.md#pick-how-to-run-it) to pick the weights and mode and launch the current image.
 This page holds detailed measurements and advanced setup. Earlier releases are in the [history](HISTORY.md).
 
-- [Release notes of the current image](#release-notes-24-november-2026); earlier ones are in the [history](HISTORY.md#earlier-release-notes)
+- [Release notes of the current image](#release-notes-30-november-2026); earlier ones are in the [history](HISTORY.md#earlier-release-notes)
 - [Existing Hugging Face cache](#already-in-the-hugging-face-cache)
 - [GPU and memory controls](#gpu-context-and-memory-controls)
 - [Long context and prefix caching](#long-context-200k-and-220k)
@@ -23,9 +23,52 @@ is set and MXFP4 otherwise. The quickstart's `run-mxfp4.sh` and `run-3bit.sh`
 select the weight mode explicitly. Since image r6 the launcher serves the 3-bit weights only: MXFP4 runs on image r5
 with the launcher of the r5 tag ([how](README.md#mxfp4-on-r5)).
 
+<a id="release-notes-30-november-2026"></a>
+
+### Release notes: 30 November 2026 (image r7, current)
+
+The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7` (`sha256:{{DIGEST}}`) is r6 plus one
+layer of 0.5 MB with two kernel changes. Base image, vLLM, weights and launch settings are r6's: for every documented
+mode the launcher builds the same Docker command for r7 as for r6, apart from the image. Update this repository to get
+the launcher that selects r7; with r6 on the machine Docker downloads only the new layer.
+
+- 3-bit decode with several requests at once: the small side projection in the 3-bit layers uses the multi-row kernel
+  once a decode step carries 16 or more rows. r6 used the one-row kernel there.
+- 4-bit KV cache attention, decode: for its most common launch shape the kernel unpacks each tile of 4-bit keys once
+  and shares it through on-chip memory, where r6 unpacked it three times. The output is bit-identical to r6's kernel.
+- 5 files differ from r6: one Python adapter, the KV4 policy, the two KV4 libraries and their manifest. File modes and
+  every other library are r6's. The server log shows the new KV4 variant (`kv4t-decode-iu8-kpre-klds3-gprev-wkldsk-law1`)
+  in its `[paiton.kv4]` line.
+- The SSD tier keeps one folder per image under `$PAITON_CACHE_DIR/kv-disk`, so r7 starts with an empty SSD cache and
+  fills it again. The r6 folder stays until you delete it.
+
+Measured against r6 with the 3-bit weights on one R9700 at 300 W, a fresh server for every run, in the order r6, r7,
+r7, r6. Each number is the mean of the two runs per image; per draft step is the server's decode time divided by its
+draft steps.
+
+| Measured, r7 against r6 | Change | Gap between the two runs of one image |
+| --- | ---: | ---: |
+| Four requests at once, greedy, decode per draft step | 1.12 % faster | 0.05 % |
+| Eight requests at once, greedy, decode per draft step | 2.01 % faster | 0.05 % |
+| Eight requests at once, greedy, tokens per second at the client | 2.22 % more | 0.04 % |
+| Four requests of 8K tokens at once, decode tokens per second | 1.41 % more | 0.07 % |
+| Eight requests of 8K tokens at once, decode tokens per second | 2.77 % more | 0.04 % |
+| `--mode long-kv4`, agent conversation at about 200K tokens, decode per draft step | 1.58 % faster | 0.04 % |
+
+- One request at a time, prompt reading from 2K to 56K tokens, short agent conversations, `--vision`, the RAM tier and
+  `--mode long-512k` run as fast as on r6. In the SSD tier the first token after a 128K restore came after 1.78 s
+  against 1.75 s, about the gap between two r6 runs of that test (1.74 and 1.77 s).
+- Start until ready is r6's: 90 to 93 s in default mode, 106 to 108 s with `--vision`, 90 to 91 s in
+  `--mode long-512k`.
+- Draft acceptance is r6's (3.814 tokens per draft for one greedy request). The greedy answers are r6's for the 32
+  release prompts, the 16 agent prompts, the 16 vision prompts, the long-kv4 agent replays, the cache-hit against
+  cold-read probes and every RAM tier, SSD tier and 512K request. With several requests in flight and free admission
+  order the answers can differ from run to run, on r6 as well: at four requests of 32K tokens r7 gave 2 to 3 different
+  answers per request over 11 runs, r6 gave 2 to 4, and every answer r7 gave also came from r6.
+
 <a id="release-notes-24-november-2026"></a>
 
-### Release notes: 24 November 2026 (image r6, current)
+### Release notes: 24 November 2026 (image r6)
 
 The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261124-r6` (`sha256:e96b59ecd4de5fd27859469f99e2d90393561dcfcd53ccdd197d87bc6f10555a`) moves the
 27B to a new base: AMD's `rocm/vllm` image, pinned by digest
