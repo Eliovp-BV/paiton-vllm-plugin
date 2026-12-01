@@ -290,6 +290,9 @@ class Inkling2Launcher(unittest.TestCase):
         self.assertAlmostEqual(f45 - f90, 0.45, delta=0.011)
         self.assertAlmostEqual(f45, p1 + server.SMALL_UNCLAIMED_GIB - 0.883 - 0.45, delta=0.011)  # 1,280 rows as served
         self.assertGreater(plan(1024, PAITON_INK2_POOL_FREE='0.45', **tail)[0], f45)  # a smaller workspace
+        with mock.patch.dict(os.environ, PAITON_INK2_POOL_FREE='0.45', **tail):  # --vision: tower and image scratch
+            seen = float(server.small_card(15.6, 65536, 'dflash2', True, 'kv4', need_pool=False, chunk=1280)[1]['PAITON_INK2_EXPERT_POOL_GIB'])
+        self.assertAlmostEqual(f45 - seen, server.VISION_GIB + server.IMAGE_SCRATCH_GIB, delta=0.011)
 
     def test_w3_image_starts_with_its_settings(self):
         from paiton_vllm_plugin.inkling2 import w3x
