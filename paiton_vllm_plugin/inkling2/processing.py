@@ -11,6 +11,7 @@ embeddings.
 from __future__ import annotations
 
 import io
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from functools import cached_property
@@ -52,6 +53,11 @@ PATCH_SIZE = 40
 _BF16_BITS = torch.arange(-1, 256, device="cpu").to(torch.bfloat16).view(torch.int16).numpy()
 # Dummy (profiling) images are at most this many pixels per side.
 MAX_DUMMY_IMAGE_SIDE = 2048
+# vLLM sizes its encoder cache from the profile run's largest image (52 x 52 cells = 2,704 tokens) and refuses any image
+# with more tokens (HTTP 400, "exceeds the pre-allocated encoder cache size"). Larger images are scaled down to fit
+# (aspect ratio kept, Lanczos); images that fit are unchanged. shortcut: a --max-model-len under 2,704 makes the profile
+# image smaller than this; such images are still refused there, as before.
+MAX_IMAGE_CELLS = math.ceil(MAX_DUMMY_IMAGE_SIDE / PATCH_SIZE) ** 2
 
 ImageInput: TypeAlias = bytes | Image.Image | MediaWithBytes | np.ndarray
 
@@ -93,6 +99,27 @@ def decode_image(image: ImageInput) -> np.ndarray:
     return _pil_to_rgb(image)
 
 
+def fit_image(pixels: np.ndarray) -> np.ndarray:
+    """`pixels` as they are when their grid has at most MAX_IMAGE_CELLS cells; else scaled down until it does."""
+    height, width, _ = pixels.shape
+
+    def cells(w: int, h: int) -> int:
+        return math.ceil(h / PATCH_SIZE) * math.ceil(w / PATCH_SIZE)
+
+    if cells(width, height) <= MAX_IMAGE_CELLS:
+        return pixels
+    scale = math.sqrt(MAX_IMAGE_CELLS * PATCH_SIZE**2 / (width * height))
+    while True:
+        size = max(1, round(width * scale)), max(1, round(height * scale))
+        if cells(*size) <= MAX_IMAGE_CELLS:
+            break
+        scale *= 0.995
+    logging.getLogger("vllm.paiton.inkling2.image").info(
+        "[paiton.image] %d x %d image scaled to %d x %d to fit the %d-token image budget",
+        width, height, size[0], size[1], MAX_IMAGE_CELLS)
+    return np.asarray(Image.fromarray(pixels).resize(size, Image.Resampling.LANCZOS), dtype=np.uint8)
+
+
 class Inkling2ImageProcessor:
     """Pads each image to a 40-pixel grid and emits one patch per cell.
 
@@ -108,7 +135,7 @@ class Inkling2ImageProcessor:
     def preprocess(self, images: Sequence[ImageInput]) -> dict[str, torch.Tensor]:
         # numpy only: vLLM's profile run calls this in the engine process, and after
         # the fork into it a large torch CPU fill waits forever on the thread pool.
-        decoded = [decode_image(image) for image in images]
+        decoded = [fit_image(decode_image(image)) for image in images]
         grids = [self.get_grid(pixels.shape[1], pixels.shape[0]) for pixels in decoded]
         bits = np.empty(
             (sum(rows * cols for rows, cols in grids), PATCH_SIZE, PATCH_SIZE, 3),
