@@ -327,6 +327,20 @@ class Inkling2Launcher(unittest.TestCase):
         argv, _ = self.started('--dry-run', '31.8', '--max-num-seqs', '8')  # the 32 GB start takes it
         self.assertEqual(argv[-1], '8')
 
+    def test_16gb_disk_tier_keeps_the_v130_conv_rule(self):
+        # ConvTail + the drafter + the disk tier restored 0 tokens on 16 GB (2 Dec 2026; v1.3.0: 31,744 of 31,755)
+        def tail(*arguments, limit='64'):
+            with tempfile.TemporaryDirectory() as root, mock.patch.object(server, 'DISK_ROOT', Path(root) / 'kv-disk'):
+                lines = self.started('--dry-run', '15.9', *arguments, PAITON_HOST_PIN_LIMIT_GIB=limit)[1]
+            return next(line['environment'] for line in lines if 'environment' in line).get('PAITON_INK2_POOL_TAIL')
+        self.assertEqual(tail(), '1')
+        self.assertEqual(tail('--extend-cache', 'disk'), '0')
+        self.assertEqual(tail('--extend-cache', 'auto', limit='12'), '0')  # auto picks disk under 1.25 x the card pool
+        self.assertEqual(tail('--extend-cache', 'auto'), '1')  # auto picks ram
+        self.assertEqual(tail('--host-cache-gib', '8'), '1')
+        with mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '1'}):  # docker run -e wins
+            self.assertEqual(tail('--extend-cache', 'disk'), '1')
+
     def test_16gb_plan_counts_tail_and_step_workspace(self):
         def plan(chunk=1280, vision=False, **preset):
             with mock.patch.dict(os.environ, preset):

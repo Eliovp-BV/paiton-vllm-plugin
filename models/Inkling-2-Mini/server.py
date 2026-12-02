@@ -184,12 +184,14 @@ def step_ws_gib(rows):
     return w0 + (w1 - w0) * (rows - r0) / (r1 - r0)  # shortcut: linear between served sizes; ask the library for others
 
 
-def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None):
+def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None, disk=False):
     """(vLLM arguments, environment, plan) of the 16 GB profile; stops with the reason when it cannot run here.
-    `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's."""
+    `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's. `disk`: the disk tier serves this start."""
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
     chunk = chunk or SMALL_CHUNK
-    tail = os.environ.get('PAITON_INK2_POOL_TAIL', '1') == '1'  # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0
+    # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0. The disk tier keeps it: with ConvTail and the drafter it
+    # restored nothing (2 Dec 2026, 16 GB: 0 against v1.3.0's 31,744 tokens); the tier's own tail is RAM-only (TIER_TAIL)
+    tail = os.environ.get('PAITON_INK2_POOL_TAIL', '0' if disk else '1') == '1'
     pool, cache = pool_gib(free, context, chunk, drafter, vision, kv, tail)
     ws = step_ws_gib(chunk)
     # --vision: the image encoder's startup scratch is freed at the hand-over to the step workspace (native_vision), so
@@ -339,14 +341,22 @@ def folder_bytes(folder):
     return sum(f.stat().st_size for f in folder.rglob('*') if f.is_file()) if folder.is_dir() else 0
 
 
+def tier_limit_gib(pinned_gib):
+    """GiB the tier may pin: the host's limit less what the server pins itself, unless PAITON_HOST_PIN_LIMIT_GIB is set."""
+    limit = pin_limit_gib()
+    return limit if os.environ.get('PAITON_HOST_PIN_LIMIT_GIB') else max(0.0, math.floor(2 * (limit - pinned_gib)) / 2)
+
+
+def auto_tier(limit):
+    return 'ram' if limit >= 1.25 * CARD_POOL_GIB else 'disk'
+
+
 def tier_settings(host_cache_gib, extend_cache, pinned_gib=0.0):
     """(vLLM arguments, note) of the prompt-cache tiers; sets PAITON_HOST_KV_PRIVATE for the RAM tier. `pinned_gib`: what
     the server pins itself (embedding, the 16 GB profile's expert copies), taken off the limit unless it is overridden."""
     if host_cache_gib and extend_cache:
         raise SystemExit('--extend-cache sizes the tier itself: drop --host-cache-gib or --extend-cache')
-    limit = pin_limit_gib()
-    if not os.environ.get('PAITON_HOST_PIN_LIMIT_GIB'):
-        limit = max(0.0, math.floor(2 * (limit - pinned_gib)) / 2)
+    limit = tier_limit_gib(pinned_gib)
     choice = extend_cache
     if host_cache_gib:
         if host_cache_gib > limit:
@@ -356,7 +366,7 @@ def tier_settings(host_cache_gib, extend_cache, pinned_gib=0.0):
                              f'{GTT_MARGIN_GIB:g} GiB; PAITON_HOST_PIN_LIMIT_GIB overrides it)')
         choice = 'ram'
     elif choice == 'auto':
-        choice = 'ram' if limit >= 1.25 * CARD_POOL_GIB else 'disk'
+        choice = auto_tier(limit)
     ram = host_cache_gib or (limit if choice == 'ram' else min(limit, STAGING_GIB))
     if ram < MIN_TIER_GIB:
         raise SystemExit(f'--extend-cache: this host can pin {limit:g} GiB now, under the {MIN_TIER_GIB:g} GiB a tier needs')
@@ -531,8 +541,10 @@ def main():
             raise SystemExit(f'--max-num-seqs {seqs[-1]}: a card that cannot hold every expert serves one request at a time '
                              f'(this card has {free:.1f} GiB free VRAM; its cache and expert pool are planned for one '
                              "request); more requests wait in vLLM's queue")
+        disk = not args.host_cache_gib and (args.extend_cache == 'disk' or args.extend_cache == 'auto'
+                                            and auto_tier(tier_limit_gib(EMBED_GIB + EXPERTS_GIB)) == 'disk')
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
-                                      need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk)
+                                      need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk, disk=disk)
         print(json.dumps({'card_profile': note}), flush=True)
         for name, value in env.items():
             os.environ.setdefault(name, value)  # `docker run -e` wins
