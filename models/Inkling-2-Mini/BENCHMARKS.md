@@ -7,7 +7,8 @@ revision `7a67ae2314b44ef05c87fd1d4d311c58aaeb18f6`, with the launcher's default
 4-bit cache (`--kv-cache kv4`) and speculative decoding with the default drafter (its checkpoint and revision are in
 [NOTICE.md](NOTICE.md)). The [16 GB section](#16-gb-cards-an-r9700-held-to-16-gb) and the
 [v1.3.0 section](#v130-against-v120-on-a-32-gb-card) were measured on 28 and 29 November with the v1.3.0 image
-`inkling-2-mini-rdna4-v1.3.0`; the other tables are from v1.2.0 and the earlier builds they name.
+`inkling-2-mini-rdna4-v1.3.0`, and the [v1.4.0 section](#v140-against-v130) on 1 and 2 December with the v1.4.0
+release candidate; the other tables are from v1.2.0 and the earlier builds they name.
 
 vLLM has no path for this model on the R9700, so there is no stock number to compare with. Every comparison here is
 with Paiton's own first complete build of 24 November ("first build" below): the same weights and arithmetic on
@@ -462,6 +463,54 @@ BetterBench 0.6.0, standard profile: decode tok/s per category (one request) and
 
 Single categories depend on which texts the sampling draws, and no greedy check ran, so the mean over the 8 categories
 is the figure to compare.
+
+## v1.4.0 against v1.3.0
+
+v1.4.0 runs the same native libraries as v1.3.0 (byte for byte, every kernel's registers, spills and occupancy
+unchanged); its changes are in the launcher, the plugin's Python code and two vLLM backports.
+
+32 GB card, default start, mirrored runs with fresh servers (v1.3.0, v1.4.0, v1.4.0, v1.3.0) on one R9700, 2 December
+2026; LocalMaxxing 0.1.66 run locally (not submitted), BetterBench 0.6.0. Context 1,048,576 in every run.
+
+| | v1.3.0 | v1.4.0 | v1.4.0 | v1.3.0 |
+| --- | ---: | ---: | ---: | ---: |
+| LocalMaxxing generation, mean of 6 contexts (0 to 128K), 1 / 2 / 4 users, tok/s | 104.4 / 160.9 / 240.7 | 104.7 / 160.1 / 242.3 | 105.8 / 154.5 / 246.8 | 103.2 / 161.6 / 244.9 |
+| LocalMaxxing prefill 4K / 8K / 32K / 128K, tok/s | 4,095 / 6,226 / 5,772 / 4,444 | 4,097 / 6,240 / 5,776 / 4,444 | 4,100 / 6,236 / 5,776 / 4,444 | 4,091 / 6,214 / 5,775 / 4,445 |
+| BetterBench decode, tok/s (first token, median) | 163.3 (110 ms) | 163.3 (110 ms) | 163.3 (110 ms) | 163.3 (110 ms) |
+| BetterBench concurrency 1 / 2 / 4 / 8, tok/s | 150.6 / 214.9 / 308.6 / 310.1 | 150.6 / 214.9 / 308.5 / 309.6 | 150.6 / 214.9 / 308.6 / 309.4 | 150.6 / 215.0 / 307.6 / 308.6 |
+
+Prefill and BetterBench agree within 0.3 %. LocalMaxxing's generation cells use the model's default sampling, so the
+number of accepted draft tokens changes from cell to cell (2.1 to 2.8 per step); the second v1.4.0 run at two users
+drew fewer (2.13 to 2.33 in three of its six cells) and came out 4 % lower. No request failed.
+
+16 GB plan, R9700 held to 15.9 GiB, mirrored (v1.3.0, v1.4.0, v1.4.0, v1.3.0), one request, 1 December 2026 (the
+v1.4.0 launcher and cache code on the v1.3.0 image):
+
+| | v1.3.0 | v1.4.0 |
+| --- | ---: | ---: |
+| Prompt step, tokens | 512 | 1,280 |
+| Generation, greedy / default sampling, tok/s | 109.3 / 99.4 | 109.6 / 99.8 |
+| First token after a 32,783-token prompt | 24.2 s | 13.2 s |
+| Generation after that prompt, tok/s | 95.8 | 96.1 |
+| Free VRAM at the peak, GiB | 0.90 | 0.92 |
+
+A 16 GB start with `--extend-cache disk` keeps v1.3.0's plan; mirrored against v1.3.0 on 2 December it gave
+111.5 / 111.7 / 111.7 / 109.3 tok/s greedy, 101.6 / 101.0 / 101.8 / 101.6 at default sampling and 25.5 s to the first
+token after the 32K prompt in all four runs.
+
+`--int8-attention` on top of `--fast --fp8-prefill`, 32 GB card, mirrored (without, with, with, without), fresh
+servers, 2 December 2026, default drafter:
+
+| | without | with | change |
+| --- | ---: | ---: | ---: |
+| Context the server sets | 762,304 / 762,496 | 928,640 / 928,640 | +22 % |
+| Prefill 8K / 16K / 32K / 64K, tok/s (mean of two) | 9,322 / 9,267 / 8,632 / 7,577 | 8,199 / 8,135 / 7,637 / 6,783 | -12.0 / -12.2 / -11.5 / -10.5 % |
+| Generation, 11 requests, greedy, tok/s | 154.5 / 154.3 | 161.9 / 161.9 | +4.8 % |
+| The same at temperature 1.0 (3 seeds), tok/s | 151.7 / 151.3 | 159.3 / 159.3 | +5.1 % |
+| LocalMaxxing generation with no context, 1 user, tok/s | 113.0 / 112.9 | 112.8 / 112.8 | 0 % |
+
+The first "without" run's LocalMaxxing generation cell ran while another job used the second card and gave 97.3;
+the table uses a rerun of that arm. `--int8-attention` changes the output a little; it is off by default.
 
 ## Quality
 

@@ -41,13 +41,14 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 
 ## Pick a model
 
-| You have | You want | Run | You get |
+| You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
-| 1x R9700 | Chat, tools and images with reasoning | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | 1,048,576 tokens per request; 97 to 106 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 161.3 tok/s greedy and 144.7 at temperature 1.0 on 1,024-token prompts (`vllm bench serve`); `--fast` reads 16K- to 64K-token prompts 5 to 6 % faster with 855,104 tokens per request, exact; published weights unchanged |
-| 1x R9700 | Inkling 2 Mini, fastest | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#super-fast-3-bit-image), 3-bit image | 153 to 180 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 1,048,576 tokens per request; 3-bit experts, output close to the default |
+| 1x R9700 | Chat, tools and images with reasoning, the model's own output | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | 1,048,576 tokens per request; 97 to 106 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 161.3 tok/s greedy on 1,024-token prompts (`vllm bench serve`); published weights unchanged |
+| 1x R9700 | Inkling 2 Mini for long prompts: documents, code bases, agents | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#8-bit-prompt-steps---fp8-prefill), `--fast --fp8-prefill` | prompts read at 5,891 to 9,206 tok/s (8K to 128K tokens), 762,496 tokens per request; output close to the default, not the same |
+| 1x R9700 | Inkling 2 Mini for interactive chat and coding, fastest replies | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#super-fast-3-bit-image), `--w3` | 153 to 180 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 1,048,576 tokens per request; 3-bit experts, output close to the default |
 | 1x RX 9070 XT or RX 9070 (16 GB) | Chat, tools and reasoning on a 16 GB card | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#16-gb-cards) | 65,536 tokens per request, one request at a time, 83.3 tok/s greedy on our real-text set (measured on an R9700 held to 16 GB); 32 GB of RAM or more |
 | 2x R9700 | A larger model, fastest | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 3-bit | about 287 tok/s, 98K-token window; 128 GB+ of RAM |
 | 2x R9700 | A larger model, most accurate | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit | the 16-bit model's task scores, about 245 tok/s; 196 GB+ of RAM |
@@ -72,10 +73,10 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 29 November, Inkling 2 Mini v1.3.0 (prompts read 41 to 58 % faster; the same image runs on 16 GB
-cards) and a new image for Qwen3.8 Flash Next 3-bit (287 tok/s for one request on two R9700).
-[Inkling 2 Mini release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.3.0) ·
-[Flash Next release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen38-flashnext-rocm10-vllm029-20261129-k5-v1) ·
+**Latest release:** 2 December, Inkling 2 Mini v1.4.0 (on 16 GB cards the first token after a 32K-token prompt comes
+after 13 s instead of 24; the prompt cache in system memory works with the drafter; large images are scaled down
+instead of refused).
+[Inkling 2 Mini release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.0) ·
 [earlier announcements](HISTORY.md).
 
 <a id="run-with-a-managed-container"></a><a id="managed-containers"></a><a id="launch-commands"></a>

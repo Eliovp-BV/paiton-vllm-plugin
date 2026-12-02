@@ -12,12 +12,26 @@ prompts in 8 bits:
 | Default, 8-bit prompts | `serve-docker.sh --fp8-prefill` | 957,248 | close to the default, not the same | prompts 33 to 38 % faster than the default at 16K to 64K tokens |
 | Fast, 8-bit prompts | `serve-docker.sh --fast --fp8-prefill` | 762,496 | close to the default, not the same | 92 to 103 / 5,891 to 9,206 |
 
+Which one to start:
+
+| Your work | Start | What to expect |
+| --- | --- | --- |
+| Long prompts: documents, code bases, agents that send large contexts | `--fast --fp8-prefill` | the fastest prompt reading, 5,891 to 9,206 tok/s; 762,496 tokens per request |
+| Interactive chat and coding, where reply speed matters most | `--w3` | the fastest replies, 153 to 180 tok/s; prompts read at 4,081 to 5,715 tok/s |
+| Answers that must match the model's own output (evaluations, comparisons) | default, or `--fast` | exact; `--fast` reads 16K- to 64K-token prompts 5 to 6 % faster and holds 855,104 tokens per request |
+| The longest context | default or `--w3` | 1,048,576 tokens per request |
+| Coding agents with long contexts, where reply speed matters more than prompt reading | `--fast --fp8-prefill --int8-attention` | 928,640 tokens per request; replies about 5 % faster and prompts 10 to 12 % slower than `--fast --fp8-prefill` |
+| A 16 GB card | default | one request at a time, 65,536 tokens per request; see [16 GB cards](#16-gb-cards) |
+
+`--fp8-prefill`, `--int8-attention` and `--w3` give output close to the default, not the same. `--fast`, `--fp8-prefill` and `--w3` need a
+32 GB card.
+
 The speeds are the ranges over LocalMaxxing's one-request matrix (its prose prompt; generation with no context up to
 128K tokens of it, prompt speed for 8K- to 128K-token prompts);
 the tables are in [Fast mode](#fast-mode) and [Super fast](#super-fast-3-bit-image). Super fast was measured on
-v1.2.0; its v1.3.0 image gives the same greedy tokens. Default and fast run on the image
-`inkling-2-mini-rdna4-v1.3.0` and use the publisher's weights unchanged. Super fast is a second image,
-`inkling-2-mini-w3-rdna4-v1.3.0`, with 3-bit copies of the expert weights that we made from the publisher's
+v1.2.0; its v1.3.0 and v1.4.0 images give the same greedy tokens. Default and fast run on the image
+`inkling-2-mini-rdna4-v1.4.0` and use the publisher's weights unchanged. Super fast is a second image,
+`inkling-2-mini-w3-rdna4-v1.4.0`, with 3-bit copies of the expert weights that we made from the publisher's
 checkpoint, 8-bit attention projections and a relaxed draft check; [Super fast](#super-fast-3-bit-image) says what
 each of these costs.
 
@@ -26,6 +40,13 @@ drafted tokens follows each request's acceptance so far, and replies that copy f
 in the prompt. The full 1,048,576-token context still fits, and the output is the model's own. A table below that
 was measured on an earlier version says so; the v1.3.0 runs against v1.2.0 are in the
 [benchmarks](BENCHMARKS.md#v130-against-v120-on-a-32-gb-card).
+
+v1.4.0 keeps the 32 GB numbers of v1.3.0: its native libraries are the same files, and a mirrored bench gave the same
+prompt speed and BetterBench results within 0.3 % ([benchmarks](BENCHMARKS.md#v140-against-v130)). On 16 GB cards
+it reads prompts in steps of 1,280 tokens, and the first token after a 32K-token prompt comes after 13.2 s instead of
+24.2 s. The prompt cache in system memory now restores prompts with the default drafter on, a large image is scaled
+down instead of refused, and each turn of a 1.24M-token conversation spends about 2.5 s less in the API process before the
+first reply token ([What it runs](#what-it-runs)).
 
 The default image also runs on 16 GB RDNA4 cards (Radeon RX 9070 XT and RX 9070), with part of the experts in
 system memory, one request at a time and 65,536 tokens per request; see [16 GB cards](#16-gb-cards).
@@ -49,6 +70,7 @@ cd paiton-vllm-plugin
 ./models/Inkling-2-Mini/serve-docker.sh --fast     # fast
 ./models/Inkling-2-Mini/serve-docker.sh --w3       # super fast: the 3-bit image
 ./models/Inkling-2-Mini/serve-docker.sh --fp8-prefill   # 8-bit prompt steps, not exact
+./models/Inkling-2-Mini/serve-docker.sh --fast --fp8-prefill   # long prompts: fastest prompt reading, not exact
 ```
 
 The first start downloads the pinned weights (20.2 GB) and the drafter (1.0 GB); super fast also downloads its 3-bit
@@ -283,7 +305,7 @@ at 16K.
 
 ## Super fast (3-bit image)
 
-Super fast is a second image, `inkling-2-mini-w3-rdna4-v1.3.0`, and `--w3` (or `PAITON_W3=1`) starts it. At the first
+Super fast is a second image, `inkling-2-mini-w3-rdna4-v1.4.0`, and `--w3` (or `PAITON_W3=1`) starts it. At the first
 start it downloads its 3-bit expert files (9.6 GB) into the cache:
 
 ```bash
@@ -360,7 +382,7 @@ On a 16 GB card the launcher sets:
 | Tokens per request | 65,536 | 1,048,576 |
 | Requests at once | 1 (more wait in vLLM's queue) | 4 |
 | Cache format | `kv4` | `kv4` |
-| Prompt tokens per forward pass | 512 | 2,048 |
+| Prompt tokens per forward pass | 1,280 (512 with the disk prompt cache) | 2,048 |
 | Image input | off (`--vision` turns it on and keeps 0.59 GiB fewer experts on the card) | on |
 
 `--max-model-len 32768` halves the context and is about 4 % faster on prompts and 3 % faster in generation (0.27
@@ -371,9 +393,28 @@ GiB free and exits.
 
 ### Speed on 16 GB
 
-Measured on an R9700 held to 16 GB (a second process holds the rest of its memory; the launcher found 15.6 GiB free
-and kept 9.0 GiB of experts on the card), PCIe 4.0 x16, one request, drafter on, image `inkling-2-mini-rdna4-v1.3.0`,
-28 November 2026:
+v1.4.0 reads prompts in steps of 1,280 tokens instead of 512 on a 16 GB card. Its cache keeps only the last
+positions of the model's short-convolution state, which leaves room for the larger step, and the plan keeps 0.9 GiB
+of VRAM free at the peak.
+Mirrored runs with fresh servers (v1.3.0, v1.4.0, v1.4.0, v1.3.0) on an R9700 held to 15.9 GiB, one request, drafter
+on, 1 December 2026 (the v1.4.0 launcher and cache code on the v1.3.0 image; the release image gave the same tokens):
+
+| | v1.3.0 | v1.4.0 |
+| --- | ---: | ---: |
+| Generation, 1 request, greedy / default sampling, tok/s | 109.3 / 99.4 | 109.6 / 99.8 |
+| First token after a 32,783-token prompt | 24.2 s | 13.2 s |
+| Generation after that prompt, tok/s | 95.8 | 96.1 |
+| Experts on the card, GiB | 8.87 | 8.90 |
+| Free VRAM at the peak, GiB | 0.90 | 0.92 |
+
+The replies were the same tokens in both versions, and the top-20 logprobs of 26 greedy replies to 1K- to 32K-token
+prompts were equal at every position. A start with the disk prompt cache (`--extend-cache disk`) keeps v1.3.0's
+512-token steps: there the first token after the 32K prompt comes after 25.5 s, as in v1.3.0 (see
+[Prompt cache in RAM or on an SSD](#prompt-cache-in-ram-or-on-an-ssd-opt-in)).
+
+The table below is from v1.3.0 (512-token steps), measured on an R9700 held to 16 GB (a second process holds the rest
+of its memory; the launcher found 15.6 GiB free and kept 9.0 GiB of experts on the card), PCIe 4.0 x16, one request,
+drafter on, image `inkling-2-mini-rdna4-v1.3.0`, 28 November 2026:
 
 | | 65,536 tokens (default) | `--max-model-len 32768` |
 | --- | ---: | ---: |
@@ -387,9 +428,10 @@ The [benchmarks](BENCHMARKS.md#the-bench-tools-on-16-gb) have LocalMaxxing and B
 A card with more free VRAM keeps more experts on the card and is a little faster. A desktop on the same card takes
 VRAM, and the plan then keeps fewer experts on the card.
 
-Long prompts are where a 16 GB card loses most. While the server reads a prompt, each block of 512 prompt tokens
-needs most of the 128 experts of every layer, and the ones that are not on the card cross the PCIe link. With every
-expert on the card (the same settings on the full R9700) the 32,120-token prompt gets its first token after 8.1 s.
+Long prompts are where a 16 GB card loses most. While the server reads a prompt, each prompt step needs most of the
+128 experts of every layer, and the ones that are not on the card cross the PCIe link; larger steps cross it fewer
+times. With every expert on the card (v1.3.0's settings on the full R9700) the 32,120-token prompt gets its first
+token after 8.1 s.
 
 We have not run the 16 GB path on a real RX 9070 XT or RX 9070. The RX 9070 XT has the R9700's GPU with the same
 number of compute units (64); the RX 9070 has 56, so expect it to be slower.
@@ -410,7 +452,8 @@ about 3 GiB more while it loads and serves (2.9 GiB at most in our runs).
 
 On PCIe 4.0 x16 we measured 27 to 28 GB/s from host to card: one NVFP4 expert (4.5 MB) takes 0.17 ms and one MXFP8
 expert (8.2 MB) 0.30 ms. During generation the server copies about 0.3 GB of experts per forward step. A slower link
-costs little in generation and much more on long prompts:
+costs little in generation and much more on long prompts (v1.3.0, 512-token steps; v1.4.0's larger steps cross the
+link less often and were measured on PCIe 4.0 x16 only):
 
 | Link | Generation | First token after a 32,120-token prompt |
 | --- | --- | --- |
@@ -458,6 +501,10 @@ gives it that one card; in a compose file, list `/dev/kfd` and that render node 
 for d in /sys/class/drm/renderD*; do echo "$(basename $d): $(( $(cat $d/device/mem_info_vram_total) >> 30 )) GiB, $(( $(cat $d/device/mem_info_vram_used) >> 30 )) GiB used"; done
 ```
 
+When the container sees no GPU (no `/dev/kfd`, no AMD render node it can open, or `ROCR_VISIBLE_DEVICES` /
+`HIP_VISIBLE_DEVICES` empty or `-1`), the launcher stops before the download and says what is missing and which
+docker flags fix it.
+
 What the default start gives you on a 32 GB card (the 16 GB settings are in [16 GB cards](#16-gb-cards)):
 
 - Up to four requests at once.
@@ -499,7 +546,7 @@ Options go after the script name.
 | `--drafter dspark` | Drafts with the draft head in the model's checkpoint instead of the default drafter (no extra download): on the real-text set 109 tok/s greedy for one request instead of 143. Greedy replies are the same tokens. |
 | `--no-drafter` | Serves without a drafter: 69 tok/s for one request and 171 for four (greedy, `vllm bench serve`), instead of 151 and 285. 1.5 GiB more for the cache; the context stays at 1,048,576. |
 | `--kv-cache fp8`, `--kv-cache bf16` | Cache format of the full-attention passes. fp8 holds 558,496 tokens per request and showed no change in our quality study; bf16 holds 279,248. Speed and long prompts per format: [Context and speed](#context-and-speed). Both have the first-hit miss in [What it does not do yet](#what-it-does-not-do-yet). |
-| `--int8-attention` | Stores the attention projections (input, output and tap projections) as 8-bit rows. Greedy, one request: 78 tok/s instead of 68 without the drafter, 115 instead of 112 with it; four at once 151 instead of 134 without the drafter, 194 instead of 187 with it. The next-token distribution moves a little (KL about 0.003 against the default) and the context is smaller: 235,600 tokens with the drafter, 309,120 without. Prompt speed stays within 1.3 %. Measured on the build of 25 November with the bf16 cache and the model's own draft head; not measured with the default drafter, at temperature 1.0 or through the task set. Off by default; super fast has it on. |
+| `--int8-attention` | Stores the attention projections (input, output and tap projections) as 8-bit rows. Measured on v1.4.0 with `--fast --fp8-prefill`, one request on a 32 GB card: 928,640 tokens per request instead of 762,304, generation about 5 % faster (154.4 to 161.9 tok/s greedy, 151.5 to 159.3 at temperature 1.0 on our 11-request set), and prompts 10 to 12 % slower at 8K to 64K tokens. The output changes a little (next-token KL about 0.003 against the default, measured on the build of 25 November). Off by default; super fast has it on. |
 | `--host-cache-gib GIB`, `--extend-cache [auto\|ram\|disk]` | Keep prompts the card's cache drops in system memory or on an SSD; see [Prompt cache in RAM or on an SSD](#prompt-cache-in-ram-or-on-an-ssd-opt-in). Off by default. |
 | `--draft-cut P` | Stops a draft at the first token the drafter gives a probability below `P`. Needs vLLM's synchronous scheduling, which the launcher then sets. Not measured on this build. Off by default. |
 | `--download-only`, `--offline`, `--verify` | Prepare the weights and exit; start without network access; hash every file again before the start. |
@@ -533,8 +580,34 @@ the default settings). Two options keep the prompts the card drops, so a long pr
 - `serve-docker.sh` gives the container a private 13 GB `/dev/shm` for the disk stage. A `docker run` of your own
   needs `--ipc=private --shm-size=13g`.
 
-First token (greedy, one request at a time; source code as the prompt; measured on the build of 25
-November with the bf16 cache and the model's own draft head, [tier check on the release image]):
+With the default drafter:
+
+- The RAM tier (`--host-cache-gib`, `--extend-cache ram`) restores prompts from v1.4.0 on. In v1.3.0 it
+  did not on 32 GB cards: with the drafter on, a prompt the card had dropped was read again in full. The cause was
+  the position where the cache keeps the state of the model's short convolution: with a drafter the card keeps it
+  one block later, and the tier looked for it at the end of the prompt, where nothing was stored. On the 16 GB plan
+  v1.3.0's tier restored.
+- On a 32 GB card the SSD tier (`--extend-cache disk`) does not restore with the default drafter yet, in v1.4.0 as
+  in v1.3.0.
+  Replies stay correct; the prompt is read again in full. The tier moves 1,024 tokens at a time and the state of the
+  short convolution is kept every 64 tokens, so the restore points do not line up. With `--no-drafter` the SSD tier
+  restores. A fix is planned for v1.4.1.
+- On a 16 GB card a start with the SSD tier uses v1.3.0's 512-token prompt steps and cache layout, so its restores
+  work as in v1.3.0 (31,744 of 31,755 tokens after a restart) and its prompts are read at v1.3.0's speed.
+
+v1.4.0 on a 32 GB card, 32 GiB RAM tier, default drafter, greedy (one run, 2 December 2026):
+
+| Prompt | Cold read | Hit on the card | Hit from RAM |
+| --- | ---: | ---: | ---: |
+| 32K tokens (31,936 reused) | 5.4 s | 0.18 s | 0.20 s |
+| 146K tokens (146,176 reused) | 34.1 s | 0.54 s | 0.61 s |
+| Image + 32K tokens (32,064 reused) | 5.6 s | 0.18 s | 0.20 s |
+
+Every RAM hit gave the same text as the cold read, also after 318K tokens of other prompts pushed the first ones off
+the card.
+
+First token on the build of 25 November (greedy, one request at a time; source code as the prompt; bf16 cache and
+the model's own draft head, a cache layout whose SSD tier restored):
 
 | Prompt | Cold read | Hit on the card | Hit from RAM | From the SSD after a restart |
 | --- | ---: | ---: | ---: | ---: |
@@ -545,7 +618,8 @@ November with the bf16 cache and the model's own draft head, [tier check on the 
 - A hit from RAM or from the SSD gives the same text as a hit on the card when both reuse the same tokens. That held
   for every RAM hit (also after 318K tokens of other prompts pushed the first ones off the card) and for the 146K SSD
   restore.
-- The SSD tier reuses a prompt in 256-token pieces, so it can recompute up to 255 more tokens than a hit on the card.
+- The SSD tier reuses a prompt in 256-token pieces with the bf16 cache (1,024-token pieces with the default 4-bit
+  cache), so it can recompute up to 255 (1,023) more tokens than a hit on the card.
   Its text can then differ from the card's hit for the reason in [What it does not do yet](#what-it-does-not-do-yet).
 - Decode speed with a tier on stayed within 0.5 % of the speed without one.
 - With the bf16 cache the SSD tier stores about 39 KB per prompt token (5.6 GB for the 146K prompt). Restores ran at about 2.6 GB/s from
@@ -575,6 +649,12 @@ Send images as OpenAI-style `image_url` content in a chat message, either a URL 
 `data:image/png;base64,...` string. The image request we check at every build is a small chart sent as a base64
 string, from which the model reads a label and a value. The vision tower loads with the model; there is no switch.
 
+The server takes images of up to 2,704 tiles of 40 x 40 pixels, about 4.3 megapixels: for example 2,080 x 2,080, or
+2,400 x 1,800 for a 4:3 photo. From v1.4.0 on, a larger image is scaled down to that size, keeping its aspect ratio,
+before the model sees it (the server log shows a `[paiton.image]` line with the old and new size for each one), so
+fine print in a large photo can get hard to read. Crop the part you need, or send it as several images, to keep full
+detail. v1.3.0 refused these images with HTTP 400. Images that fit are passed on unchanged.
+
 ## What it runs
 
 - Default and fast: the weights are the publisher's files, unchanged: the experts in the 4-bit and 8-bit formats the
@@ -588,7 +668,15 @@ string, from which the model reads a label and a value. The vision tower loads w
 - Memory on the card: vLLM reports 18.49 GiB for the model with the default drafter and the vision tower (18.24 with
   `--drafter dspark`, 17.03 without a drafter, 12.14 for super fast); the rest is cache.
   The input embedding table (0.86 GiB) stays in pinned system memory, which gives about 24K more context than on the
-  card and the same tokens.
+  card and the same tokens. The vision tower's start-up buffer is freed before serving starts (0.42 GiB on a 16 GB
+  card with `--vision`, which the plan gives to the experts).
+- Long conversations (v1.4.0): vLLM's chat renderer turns every message into token ids again on each turn. The API
+  process now keeps the ids of message parts of 4,096 characters or more between turns: in a 1.24M-token agent
+  conversation a turn took 48 to 77 ms there instead of 2.2 to 2.6 s, with the same ids. It holds up to 64 million
+  characters of text (about 0.1 GiB of host memory), least recently used first out;
+  `-e PAITON_INK2_RENDER_CACHE_MCHARS=0` turns it off. The detokenizer also starts each reply from the end of the
+  prompt instead of the whole prompt (vLLM PR 67153), which saves 377 ms per turn at 1.24M prompt tokens with the
+  same streamed text.
 - After warm-up the launcher keeps 1 GiB of the card free of PyTorch's allocator. With it, card memory peaked at
   30.71 GiB in BetterBench's decode run and at 30.63 GiB in its concurrency run (sampled requests, prompts of
   changing length), out of 31.86 GiB. To turn it off, start the container with your own `docker run` and
@@ -600,9 +688,14 @@ string, from which the model reads a label and a value. The vision tower loads w
   at 260,062 and 1,038,312 tokens; v1.0.0 repeats the same way), and at temperature 1.0 the reasoning can run past
   4,000 tokens before the answer. Use the model's default sampling and give long answers a `max_tokens` above 4,000.
 - On a 16 GB card the server runs one request at a time with 65,536 tokens per request, image input is off by
-  default, and long prompts are slower than on a 32 GB card: the first token after a 32,120-token prompt comes after
-  23.6 s, against 8.1 s with every expert on the card. `--fast`, `--fp8-prefill` and the 3-bit image need a
-  32 GB card. We ran the 16 GB path only on an R9700 held to 16 GB, not on a 16 GB card itself.
+  default, and long prompts are slower than on a 32 GB card: the first token after a 32,783-token prompt comes after
+  13.2 s (24.2 s in v1.3.0, and with the disk prompt cache), against 8.1 s with every expert on the card at v1.3.0's
+  settings. `--fast`, `--fp8-prefill` and the 3-bit image need a 32 GB card. We ran the 16 GB path only on an R9700
+  held to 16 GB, not on a 16 GB card itself.
+- The SSD prompt cache (`--extend-cache disk`) does not restore prompts on a 32 GB card while the default drafter is
+  on; the prompt is read again in full and the reply is correct. `--no-drafter` restores. On a 16 GB card it restores
+  as in v1.3.0. A fix is planned for v1.4.1; see
+  [Prompt cache in RAM or on an SSD](#prompt-cache-in-ram-or-on-an-ssd-opt-in).
 - The server runs at most four requests at once (`--max-num-seqs 4`, one on a 16 GB card); more wait in vLLM's
   queue. Our 8-user grids (1K- to 32K-token prompts) pass that way.
 - Super fast changes the output (3-bit experts, 8-bit attention projections, the relaxed draft check). Use the

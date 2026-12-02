@@ -5,6 +5,13 @@ are in its own history file: [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/HISTORY.
 [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/RELEASE-NOTES.md), [Qwen-Image-2.1](models/Qwen-Image-2.1/HISTORY.md).
 Releases with their notes: [GitHub Releases](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases).
 
+## What's new (29 November)
+
+Inkling 2 Mini v1.3.0 (prompts read 41 to 58 % faster; the same image runs on 16 GB cards) and a new image for
+Qwen3.8 Flash Next 3-bit (287 tok/s for one request on two R9700).
+[Inkling 2 Mini release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.3.0) ·
+[Flash Next release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen38-flashnext-rocm10-vllm029-20261129-k5-v1)
+
 ## What's new (11 November)
 
 Kimi-K3.1-Pro community build: Moonshot AI's 1.56 TB model on 4 AMD Instinct MI355X with one container. It is plain
