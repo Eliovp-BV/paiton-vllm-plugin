@@ -38,4 +38,4 @@ WORKDIR /work
 ENTRYPOINT ["python3", "-m", "paiton_h3v"]
 CMD ["serve"]
 
-LABEL org.opencontainers.image.version="minimax-h3-rdna4-v1.2.0"
+LABEL org.opencontainers.image.version="minimax-h3-rdna4-v1.2.1"

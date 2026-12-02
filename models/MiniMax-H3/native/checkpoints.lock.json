@@ -7,8 +7,8 @@
     "license": "MiniMax H3 Community License"
   },
   "runtime": {
-    "compiler_commit": "2ce8e584",
-    "image": "ghcr.io/eliovp/paiton-vllm-plugin:minimax-h3-rdna4-v1.2.0"
+    "compiler_commit": "39d1ed7b",
+    "image": "ghcr.io/eliovp/paiton-vllm-plugin:minimax-h3-rdna4-v1.2.1"
   },
   "download_bytes": 71404315884,
   "files": [
