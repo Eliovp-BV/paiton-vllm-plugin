@@ -5,7 +5,7 @@
 denoising artifact ships inside the container image; its manifest and `release.lock.json` record the
 hash. Local release candidate; not published.
 
-## v1.2 native runner (release candidate)
+## v1.2 native runner
 
 15 November 2026. One Radeon AI PRO R9700 (gfx1201, 32 GB) at its 300 W limit, ROCm 10.0 runtime, compiler commit
 `2ce8e584`. Weights: the BF16 Ref2VA transformer with the Turbo LoRA merged in, rounded to FP8 e4m3 (round to nearest,
@@ -31,6 +31,20 @@ references). v1.1.0 numbers are the warm wall times of the ComfyUI path from the
 | G3: 864×480, 9 image refs | 22,750 | 1.66 s | 0.55 s | 33.16 s (8.29 s) | 7.84 s | 0.17 s | 0.80 s | **44.3 s** | 178.7 s |
 | G4: 1344×768, 9 image refs at 512 px | 44,625 | 1.60 s | 0.60 s | 95.34 s (23.84 s) | 14.71 s | 0.14 s | 1.64 s | **114.1 s** | 258.4 s |
 | G5: 864×480, 1 video ref with soundtrack | 60,305 | 3.14 s | 34.85 s | 156.69 s (39.17 s) | 7.84 s | 0.13 s | 0.98 s | **203.8 s** | not measured |
+
+v1.2.1 (compiler commit `39d1ed7b`) changes only the video VAE encoder and the runner. It computes the operand
+addresses once per kernel tap, skips the taps that fall before the clip, encodes only the frames the last clip needs,
+and converts the reference pixels on the GPU. The rest of the request is unchanged. Served check on 2 Dec 2026: the
+v1.2.0 and v1.2.1 images over HTTP, four fresh servers in the order old, new, new, old on one R9700, seed 3, Turbo4.
+The MP4 of each request was bit identical in all four servers.
+
+| Request | v1.2.0 (1st / 2nd server) | v1.2.1 (1st / 2nd server) |
+|---|---:|---:|
+| G1: 864×480, 1 image ref | 30.45 / 30.46 s | 30.35 / 30.43 s |
+| G3: 864×480, 9 image refs | 44.12 / 44.36 s | 44.03 / 44.34 s |
+| 864×480, 1 video ref (5 s fox clip with soundtrack); ref encode | 201.22 / 201.36 s; 33.84 / 33.65 s | 189.94 / 189.99 s; 22.41 / 22.41 s |
+
+Peak VRAM was the same in both images (24.70 GiB for G1 and G3, 25.41 GiB with the video reference).
 
 All clips are 124 frames at 24 fps (5.17 s). Turbo8 (runner DONE entry, 15 Nov 01:00 UTC): G1 51.4 s, of which 41.4 s
 are 8 steps of 5.18 s; G4 steps take 23.84 s each. v1.1.0 Turbo8 took 109.2 s for G1.

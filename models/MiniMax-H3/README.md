@@ -1,27 +1,20 @@
 # MiniMax H3 on one R9700
 
-MiniMax H3 makes video with native stereo audio from a prompt and up to nine image, three video and three audio
-references, through ComfyUI, on one Radeon AI PRO R9700 (32 GB). No hosted generation is used. Powered by MiniMax H3.
+MiniMax H3 makes video with native stereo audio from a prompt and up to nine image or video references on one Radeon
+AI PRO R9700 (32 GB). No hosted generation is used. Powered by MiniMax H3.
 
-An 864×480 clip of 124 frames with audio takes **54.38 s** with Paiton in the four-step Turbo4 preset, against 64.15 s
-with the stock engine. The eight-step Turbo8 preset takes 80.60 s against 95.83 s ([benchmarks](BENCHMARKS.md)).
+An 864×480 clip of 124 frames with audio and one image reference takes **30.4 s** in the four-step Turbo4 preset.
+Send requests to the HTTP API, from the command line, or from ComfyUI with the [client node](#comfyui).
 
-Start it:
-
-```sh
-git clone --depth 1 https://github.com/Eliovp-BV/paiton-vllm-plugin.git
-cd paiton-vllm-plugin
-./models/MiniMax-H3/launch.sh
-```
-
-Then open ComfyUI at `http://127.0.0.1:8190`. The first launch builds the image and downloads the model components.
-
-## v1.2: native runner (release candidate)
+## v1.2.1: native runner
 
 v1.2 runs a whole Ref2VA request on the R9700 with Paiton's own HIP kernels: text encoder, reference encoding, the
 denoiser, the video and audio decoders. Python only prepares the inputs (NumPy, Pillow, tokenizers) and ffmpeg writes
 the MP4. There is no PyTorch, Triton or ComfyUI in the container. It serves an HTTP API, and a small ComfyUI node sends
-requests to it. v1.1.0 above stays available.
+requests to it. The older [v1.1.0](#v110-with-comfyui), which runs inside ComfyUI, stays available.
+
+v1.2.1 encodes video references faster: 22.4 s instead of 33.8 s for the 5 s reference in the last row below. The
+output is bit identical to v1.2.0.
 
 Time per request, Turbo4, one R9700 at 300 W, weights already loaded:
 
@@ -31,10 +24,10 @@ Time per request, Turbo4, one R9700 at 300 W, weights already loaded:
 | 864×480, 124 frames, 3 image references | 33.4 s | 85.3 s |
 | 864×480, 124 frames, 9 image references | 44.3 s | 178.7 s |
 | 1344×768, 124 frames, 9 image references at 512 px | 114.1 s | 258.4 s |
-| 864×480, 124 frames, 1 video reference with its soundtrack | 203.8 s | not measured |
+| 864×480, 124 frames, 1 video reference with its soundtrack | 190.0 s (v1.2.0: 201.3 s) | not measured |
 
 Turbo8 takes 51.4 s for the first row. How these were measured, the per-phase split and the quality comparison with
-the BF16 model are in [BENCHMARKS.md](BENCHMARKS.md#v12-native-runner-release-candidate).
+the BF16 model are in [BENCHMARKS.md](BENCHMARKS.md#v12-native-runner).
 
 ### Run it
 
@@ -101,7 +94,7 @@ preview. All the work runs in the Paiton server, so ComfyUI can run on the CPU o
   --ref panda.png --out panda.mp4
 ```
 
-`launch.sh` runs the image `ghcr.io/eliovp/paiton-vllm-plugin:minimax-h3-rdna4-v1.2.0` and mounts the current
+`launch.sh` runs the image `ghcr.io/eliovp/paiton-vllm-plugin:minimax-h3-rdna4-v1.2.1` and mounts the current
 directory, so references and the output must be inside it. `prepare` downloads the weights for one preset from
 [EliovpAI/MiniMax-H3-FP8-Paiton-RDNA4](https://huggingface.co/EliovpAI/MiniMax-H3-FP8-Paiton-RDNA4) (the text
 encoder from [EliovpAI/MiniMax-H3-Image-FP8-Paiton-RDNA4](https://huggingface.co/EliovpAI/MiniMax-H3-Image-FP8-Paiton-RDNA4),
@@ -148,7 +141,15 @@ machine with several GPUs), `HF_TOKEN`.
 The v1.2 weights are converted from MiniMax H3 with the Turbo adapters merged in, and stay under the MiniMax H3
 Community License (see [Licenses](#licenses)). The compiled libraries and the runner are only in the container image.
 
-v1.1.0 with ComfyUI: [Start](#start-locally) · [Terminal generation](#terminal-generation-and-benchmarks) ·
+## v1.1.0 with ComfyUI
+
+v1.1.0 runs MiniMax H3 inside ComfyUI, with a choice between the stock engine and Paiton, three audio-only references
+and the Base50 preset. An 864×480 clip of 124 frames with audio takes 54.38 s with Paiton in Turbo4, against 64.15 s
+with the stock engine; Turbo8 takes 80.60 s against 95.83 s ([benchmarks](BENCHMARKS.md)). Start it from the
+repository root with `./models/MiniMax-H3/launch.sh`, then open ComfyUI at `http://127.0.0.1:8190`. The first launch
+builds the image and downloads the model components.
+
+[Start](#start-locally) · [Terminal generation](#terminal-generation-and-benchmarks) ·
 [Performance and limits](#qualified-performance-and-limits) · [Requirements](#requirements-and-model-precision) ·
 [Existing downloads](#model-weights-and-existing-downloads) · [Licenses](#licenses)
 
