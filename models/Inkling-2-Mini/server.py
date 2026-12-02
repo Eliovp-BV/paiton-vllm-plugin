@@ -363,6 +363,7 @@ def tier_settings(host_cache_gib, extend_cache, pinned_gib=0.0):
     args = ['--kv-offloading-size', f'{ram:g}', '--kv-offloading-backend', 'native']
     if choice == 'ram':
         os.environ['PAITON_HOST_KV_PRIVATE'] = '1'
+        os.environ['PAITON_INK2_TIER_TAIL'] = '1'  # conv_state.PLAIN: with the drafter on, the tier restores (v1.4.0)
         return args, (f'prompt-cache tier: {ram:g} GiB of system memory (--extend-cache {extend_cache}: largest this '
                       'host can pin now)' if extend_cache else f'prompt-cache tier: {ram:g} GiB of system memory')
     # Disk: the stage is a /dev/shm file (the tiering spec maps one), which a container needs room for.

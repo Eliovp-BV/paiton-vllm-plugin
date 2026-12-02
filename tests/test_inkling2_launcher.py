@@ -527,6 +527,7 @@ class Inkling2CacheTier(unittest.TestCase):
 
     def test_ram_tier_is_private_pinned_memory(self):
         args, _ = server.tier_settings(16.0, None)
+        self.assertEqual(os.environ.get('PAITON_INK2_TIER_TAIL'), '1')
         self.assertEqual(args, ['--kv-offloading-size', '16', '--kv-offloading-backend', 'native'])
         self.assertEqual(os.environ['PAITON_HOST_KV_PRIVATE'], '1')
         self.assertEqual(server.tier_settings(None, 'auto')[0][1], '64')   # auto: all the host can pin
@@ -545,7 +546,9 @@ class Inkling2CacheTier(unittest.TestCase):
                 server.tier_settings(host, extend)
 
     def test_disk_tier_and_its_folder_key(self):
+        os.environ.pop('PAITON_INK2_TIER_TAIL', None)
         args, _ = server.tier_settings(None, 'disk')
+        self.assertNotIn('PAITON_INK2_TIER_TAIL', os.environ)  # the conv tail for the tier is RAM-only (conv_state.PLAIN)
         self.assertEqual(args[:4], ['--kv-offloading-size', f'{server.STAGING_GIB:g}', '--kv-offloading-backend', 'native'])
         self.assertEqual(args[args.index('--prefix-caching-hash-algo') + 1], 'sha256')
         config = json.loads(args[args.index('--kv-transfer-config') + 1])

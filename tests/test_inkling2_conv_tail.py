@@ -21,6 +21,7 @@ from paiton_vllm_plugin.inkling2.cache_plan import KEEP_TOKENS, conv_blocks  # n
 from test_inkling2_conv_state import (  # noqa: E402
     BS, KW, SAME_STEP, W, hits_case, request, same_step_case, served, tokens)
 
+conv_state.TIER_TAIL = True  # the launcher's RAM-tier setting (PAITON_INK2_TIER_TAIL=1): checked here with and without
 ALIGN, POOL = 64, 8192  # ALIGN: the hit alignment with the kv4 cache (full visits in 64-token blocks)
 SPEC = ConvTailSpec(block_size=BS, sliding_window=W, **KW)  # retention 0: vLLM's default
 RETENTIONS = [0, None, 256]
@@ -47,6 +48,8 @@ def serve(m, pool, prompt, chunk, drafts, steps, seed=0):
     written (also while the step is still in flight), nothing is left when the request ends."""
     rng, rid, free0 = random.Random(seed), "r", pool.get_num_free_blocks()
     REACH[rid] = boundaries(prompt, m.cache_hit_alignment_tokens, m.use_eagle, seed)  # the hook's part
+    if m.use_eagle:
+        conv_state.PLAIN[rid] = prompt - 1  # the hook's part with a drafter on
     written, peak, starts = {}, 0, [0, 0]  # starts: first token of the two latest steps
 
     def taps_ok(start):
@@ -81,6 +84,11 @@ def serve(m, pool, prompt, chunk, drafts, steps, seed=0):
             m.kv_cache_spec.retention_interval, REACH[rid])
         if m.cache_hit_alignment_tokens == KEEP_TOKENS or m.kv_cache_spec.retention_interval is not None:
             assert all(r for r, a in zip(m._real(rid, 0, -(-prompt // BS), first), asked or ()) if a)
+        if conv_state.TIER_TAIL and m.kv_cache_spec.retention_interval is not None:  # what the RAM tier stores
+            stored = SlidingWindowManager.reachable_block_mask(
+                0, -(-prompt // BS), m.cache_hit_alignment_tokens, m.kv_cache_spec, False,
+                m.kv_cache_spec.retention_interval, (prompt - 1,))
+            assert all(r for r, a in zip(m._real(rid, 0, -(-prompt // BS), first), stored or ()) if a), (prompt, chunk)
     done = 0
     while done < prompt:
         end = min(done + chunk, prompt)
@@ -92,8 +100,9 @@ def serve(m, pool, prompt, chunk, drafts, steps, seed=0):
         done += rng.randint(1, 1 + drafts)
     m.free(rid)
     assert pool.get_num_free_blocks() == free0 and rid not in getattr(m, '_freed_to', ())
-    assert rid not in REACH or not isinstance(m, ConvTailManager)
+    assert rid not in REACH and rid not in conv_state.PLAIN or not isinstance(m, ConvTailManager)
     REACH.pop(rid, None)
+    conv_state.PLAIN.pop(rid, None)
     return peak
 
 

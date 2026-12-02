@@ -17,6 +17,7 @@ and MLP-output streams at `stream_ranges`.
 step are backed by memory.
 """
 
+import logging
 import os
 from dataclasses import dataclass
 from typing import ClassVar
@@ -110,6 +111,15 @@ TAIL = os.environ.get("PAITON_INK2_POOL_TAIL") == "1" or not float(os.environ.ge
 # request -> the positions vLLM keeps a tail at whatever the retention interval: what its cache_blocks passes to
 # reachable_block_mask as reachable_boundaries (the replay boundaries of the prompt and a shared-prefix junction)
 REACH: dict[str, list[int]] = {}
+# request -> num_prompt_tokens - 1 while a drafter is on (EAGLE-style replay boundaries above). vLLM's offloading
+# connector annotates no group as the drafter's, so it stores and looks up the conv state at this unshifted boundary
+# (its scheduler's reachable_boundaries); without a tail there, the RAM and disk tiers never restored a prompt with
+# the drafter on (v1.3.0, found 2 Dec 2026). One more block per request. On with PAITON_INK2_TIER_TAIL=1, which the
+# launcher sets for the RAM tier only (one-block offload chunks). shortcut: the disk tier's 16-block chunks need the
+# tail on the chunk boundary, and a chunk with null conv blocks restored the wrong state in a test (2 Dec); keep it off
+# there until the v1.4.1 fix.
+PLAIN: dict[str, int] = {}
+TIER_TAIL = os.environ.get("PAITON_INK2_TIER_TAIL") == "1"
 
 
 def _note_reach() -> bool:
@@ -130,10 +140,13 @@ def _note_reach() -> bool:
         c = self.coordinator
         if len(REACH) > 65536:  # nothing pops an entry when no conv-tail cache is served: lost hits at worst
             REACH.clear()
+            PLAIN.clear()
+        eagle = bool(getattr(c, "eagle_group_ids", ()))
         REACH[request.request_id] = [
-            *replay_boundaries(request.num_prompt_tokens, c.scheduler_block_size,
-                               use_eagle=bool(getattr(c, "eagle_group_ids", ()))),
+            *replay_boundaries(request.num_prompt_tokens, c.scheduler_block_size, use_eagle=eagle),
             *([request.shared_prefix_boundary] if request.shared_prefix_boundary else [])]
+        if eagle:
+            PLAIN[request.request_id] = request.num_prompt_tokens - 1
         return original(self, request, *args, **kwargs)
 
     allocate_slots._paiton_conv_tail = True
@@ -162,6 +175,9 @@ class ConvTailManager(ConvStateManager):
     def __init__(self, kv_cache_spec: SlidingWindowSpec, **kwargs) -> None:
         super().__init__(kv_cache_spec, **kwargs)
         self._freed_to: dict[str, int] = {}  # request -> block index below which remove_skipped_blocks is done
+        if TIER_TAIL and kwargs.get("kv_cache_group_id") == 0:
+            logging.getLogger("vllm.paiton.inkling2.conv_tail").info(
+                "[paiton.conv_tail] RAM tier: with a drafter the prompt-end conv tail is kept for the tier too")
 
     def _point(self) -> tuple[int, int, int]:
         """(blocks between resume points, blocks one point holds, its shift): reachable_block_mask's dense tails."""
@@ -190,6 +206,12 @@ class ConvTailManager(ConvStateManager):
             start_block=start, end_block=end, alignment_tokens=self.cache_hit_alignment_tokens,
             kv_cache_spec=self.kv_cache_spec, use_eagle=self.use_eagle, retention_interval=retention,
             reachable_boundaries=REACH.get(request_id, ()), dcp_world_size=self.dcp_world_size)
+        if TIER_TAIL and mask is not None and self.use_eagle and request_id in PLAIN:  # the RAM tier's boundary
+            plain = self.reachable_block_mask(
+                start_block=start, end_block=end, alignment_tokens=self.cache_hit_alignment_tokens,
+                kv_cache_spec=self.kv_cache_spec, use_eagle=False, retention_interval=retention,
+                reachable_boundaries=(PLAIN[request_id],), dcp_world_size=self.dcp_world_size)
+            mask = mask if plain is None else [a or b for a, b in zip(mask, plain)]
         # None: vLLM hashes every block (no hit alignment). The bound counts no such case, so no point is kept.
         return [False] * (end - start) if mask is None else mask
 
@@ -254,6 +276,7 @@ class ConvTailManager(ConvStateManager):
     def pop_blocks_for_free(self, request_id):
         self._freed_to.pop(request_id, None)
         REACH.pop(request_id, None)
+        PLAIN.pop(request_id, None)
         return super().pop_blocks_for_free(request_id)
 
 
