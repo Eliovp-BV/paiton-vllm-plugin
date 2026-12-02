@@ -488,10 +488,18 @@ Moved from the quickstart on 7 October 2026; the quickstart keeps only current r
 
 ### Run an earlier release
 
-The launcher of the current release runs image r7. It also runs r6, with the same settings as r7: add `--image` with
-r6's reference to the command of your row, no checkout needed.
+The launcher of the current release runs image r8. It also runs r7 and r6, with the same settings as r8: add
+`--image` with the image's reference to the command of your row, no checkout needed. The prompt token-id cache is in
+the r8 image, so r7 and r6 run without it. r7 and r6 need the 7 November 3-bit weights (revision
+`aee42dfdb78e851462743120a575bf2d6f7b9882`); the launcher stops if `PAITON_W3ROT_DIR` holds the 2 December weights.
 
 ```bash
+# 30 November r7: every row of the current release, with the 7 November weights
+export PAITON_CACHE_DIR="$PWD/runtime-cache/qwen38-rocm102-20261130"
+mkdir -p "$PAITON_CACHE_DIR"
+bash models/Qwen3.8-MXFP4-DFlash2/run-3bit.sh --mode long-kv4 \
+  --image ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b
+
 # 24 November r6: every row of the current release
 export PAITON_CACHE_DIR="$PWD/runtime-cache/qwen38-rocm102-20261124"
 mkdir -p "$PAITON_CACHE_DIR"

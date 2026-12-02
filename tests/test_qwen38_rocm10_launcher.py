@@ -672,6 +672,31 @@ class Rocm10LauncherTests(unittest.TestCase):
                 self.assertEqual(command[command.index(item) - 1], '-e')
                 self.assertLess(command.index(item), command.index(launcher.IMAGES['65k']))
 
+    def test_previous_vllm032_releases_start_with_the_name_check_on(self):
+        self.overrides['REFUSE_PRE_PAITON_NAME_IMAGES'] = True
+        w3rot = self.root / 'w3rot int3'
+        w3rot.mkdir()
+        self.environment['PAITON_W3ROT_DIR'] = str(w3rot)
+        for name in ('20261130-r7', '20261124-r6'):
+            with self.subTest(image=name):
+                self.command('--image', launcher.PREVIOUS_IMAGES[name])   # the references HISTORY.md documents
+
+    def test_w3sb_weights_are_refused_on_images_without_their_kernels(self):
+        w3rot = self.root / 'w3rot w3sb'
+        w3rot.mkdir()
+        manifest = w3rot / 'w3rot-manifest.json'
+        manifest.write_text(json.dumps({'format': launcher.W3SB_FORMAT}))
+        self.environment['PAITON_W3ROT_DIR'] = str(w3rot)
+        self.command()   # the default image has the W3SB kernels
+        for name in ('20261130-r7', '20261124-r6'):
+            with self.subTest(image=name):
+                stderr = self.refused('--image', launcher.PREVIOUS_IMAGES[name])
+                self.assertIn('are W3SB weights', stderr)
+                self.assertIn(launcher.W3_INT3_WEIGHTS_REVISION, stderr)
+        manifest.write_text(json.dumps({'format': 'paiton-w3rot-v1'}))   # the 7 November INT3 weights
+        self.command('--image', launcher.PREVIOUS_IMAGES['20261130-r7'])
+        self.command()
+
     def test_w3a4_65k_defaults_to_thinking_off(self):
         self.assertNotIn('--default-chat-template-kwargs', self.engine(self.command()))
         w3rot = self.root / 'w3rot thinking'

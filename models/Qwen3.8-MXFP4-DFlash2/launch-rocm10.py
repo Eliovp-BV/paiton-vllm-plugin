@@ -23,14 +23,17 @@ IMAGES = {
     # compile-cache seed. Older images run with the launcher at OLDER_IMAGES_LAUNCHER_TAG.
     # The 30 November release (r7): r6 plus one layer: the multi-row side projection in the 3-bit layers from 16 decode
     # rows on, and the KV4 decode kernel that unpacks each key tile once (klds3). Launch settings are r6's.
-    # The 1 December release (r8): r7 plus the prompt token-id cache in the API server (PAITON_TOKCACHE, on in the
-    # image): a follow-up turn encodes only the new part of a long conversation, and each request's detokenizer starts
-    # from a short prompt tail. Everything else, the native libraries and the compile-cache seed included, is r7's.
-    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261201-r8@{{PIN:R8_DIGEST}}',
+    # The 2 December release: r7 plus the prompt token-id cache in the API server (PAITON_TOKCACHE, on in the image: a
+    # follow-up turn encodes only the new part of a long conversation, and each request's detokenizer starts from a short
+    # prompt tail), and one layer with the W3SB kernels (3-bit codes 2q + b, one shared bit per 8 weights) and a
+    # compile-cache seed with their graphs. It runs the W3SB weights and the 7 November INT3 weights; launch settings
+    # are r7's.
+    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8@{{PIN:R8_DIGEST}}',
     '200k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm10-vllm029-200k-20260918-r2@sha256:32dab97330ea84b86967537d25f91878c30f21ff844f71369508c5a049b89178',
 }
 PREVIOUS_IMAGES = {
-    # the 30 November release (r7): runs with this launcher and gets the same settings as r8, without the token-id cache
+    # the 30 November release (r7): runs with this launcher and gets the same settings, without the token-id cache; it
+    # refuses the W3SB weights
     '20261130-r7': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b',
     # the 24 November release (r6): runs with this launcher and gets the same settings as r7
     '20261124-r6': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261124-r6@sha256:e96b59ecd4de5fd27859469f99e2d90393561dcfcd53ccdd197d87bc6f10555a',
@@ -172,12 +175,12 @@ DFLASH_NO_DROP_IMAGE_SUFFIXES = ('qwen38-rocm10-vllm029-20261123-r5',)
 # vLLM 0.32 and later have this switch upstream: the speculative config's disable_eagle_block_drop, read by the scheduler,
 # the KV-group setup, the Mamba prefill checkpoints and the offload connectors. Images on that base get it instead of the
 # overlay's variable, which their scheduler no longer reads.
-UPSTREAM_NO_DROP_IMAGE_SUFFIXES = ('qwen38-rocm102-vllm032-20261123-c1', 'qwen38-rocm102-vllm032-20261123-c2', 'qwen38-rocm102-vllm032-20261123-c3', 'qwen38-rocm102-vllm032-20261123-c3b', 'qwen38-rocm102-vllm032-20261123-c4', 'qwen38-rocm102-vllm032-20261123-c5', 'qwen38-rocm102-vllm032-20261123-c6', 'qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261201-r8')
+UPSTREAM_NO_DROP_IMAGE_SUFFIXES = ('qwen38-rocm102-vllm032-20261123-c1', 'qwen38-rocm102-vllm032-20261123-c2', 'qwen38-rocm102-vllm032-20261123-c3', 'qwen38-rocm102-vllm032-20261123-c3b', 'qwen38-rocm102-vllm032-20261123-c4', 'qwen38-rocm102-vllm032-20261123-c5', 'qwen38-rocm102-vllm032-20261123-c6', 'qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261202-r8')
 # Images that also skip the drop with the host tier (--host-cache-gib, --extend-cache) and in --mode long-512k: their
 # offload overlay trims the drafter's chunks without the drop, so the tier holds as many tokens as with it. With the
 # drop, vLLM 0.32 keeps a re-ask's state one 1,600-token block lower (c6: 1.2-1.7 s more at 300K-500K, one prefill step
 # more on some restores). Text only (vision unmeasured).
-ALL_TEXT_NO_DROP_IMAGE_SUFFIXES = ('qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261201-r8')
+ALL_TEXT_NO_DROP_IMAGE_SUFFIXES = ('qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261202-r8')
 # --mode long-kv4 --vision: the embedding in system memory, the vision encoder on the GPU, the allocator capped as
 # without --vision, 740 pool blocks (496,129 KV tokens with prefix caching), images up to VISION_MAX_PIXELS and a
 # VISION_MM_CACHE_GIB processor cache. Measured on the 5 October image, 6 Oct (vision suite: cold and cached images,
@@ -211,9 +214,13 @@ OLDER_IMAGES_LAUNCHER_TAG = 'qwen38-rocm10-vllm029-20261123-r5'
 # The vLLM 0.32 images were gated with the 3-bit weights only (user direction, 23 Nov 2026): MXFP4 runs on r5 with
 # the launcher at OLDER_IMAGES_LAUNCHER_TAG.
 REFUSE_MXFP4_ON_VLLM032 = True
+# 3-bit weights in the W3SB format (2 December weights, manifest format paiton-w3sb-v1) load only on these images; older
+# images stop at start with "is not usable: ['format']", so the launcher says it first.
+W3SB_FORMAT = 'paiton-w3sb-v1'
+W3SB_IMAGE_SUFFIXES = ('qwen38-rocm102-vllm032-20261202-r8',)
+W3_INT3_WEIGHTS_REVISION = 'aee42dfdb78e851462743120a575bf2d6f7b9882'
 # Published image digests, so a reference by digest alone (without the tag) is recognised like its tag.
 IMAGES_BY_RELEASE_DIGEST = {
-    '20261130-r7': 'sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b',
     '20261123-r5': 'sha256:9c28a28e336a5b359a147d2d19e9981fab560755a6db64f51b367974abedf121',
     '20261119-r4': 'sha256:e43170cdfd93526f5141b82e57e4e22cdd734dc62c94704b8cc30f533015ab17',
     '20261118-r3': 'sha256:c2b1fefa491e3187171b90f6e80af105c110258a65fe15ed9b7c026827e4bf1c',
@@ -311,14 +318,14 @@ LMHEAD_W8_IMAGE_SUFFIXES = ('qwen38-rocm10-vllm029-20261005-r1', 'qwen38-rocm10-
                             'qwen38-rocm10-vllm029-20261118-r3', 'qwen38-rocm10-vllm029-20261119-r4',
                             'qwen38-rocm10-vllm029-20261123-r5',
                             'qwen38-rocm102-vllm032-20261123-c1',
-                            'qwen38-rocm102-vllm032-20261123-c2', 'qwen38-rocm102-vllm032-20261123-c3', 'qwen38-rocm102-vllm032-20261123-c3b', 'qwen38-rocm102-vllm032-20261123-c4', 'qwen38-rocm102-vllm032-20261123-c5', 'qwen38-rocm102-vllm032-20261123-c6', 'qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261201-r8')   # r2 = r1 + layers, r3 = r2 + layers, r4 = r3 + one layer, r5 = r4 + one layer
+                            'qwen38-rocm102-vllm032-20261123-c2', 'qwen38-rocm102-vllm032-20261123-c3', 'qwen38-rocm102-vllm032-20261123-c3b', 'qwen38-rocm102-vllm032-20261123-c4', 'qwen38-rocm102-vllm032-20261123-c5', 'qwen38-rocm102-vllm032-20261123-c6', 'qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261202-r8')   # r2 = r1 + layers, r3 = r2 + layers, r4 = r3 + one layer, r5 = r4 + one layer
 # Block verification of the drafted tokens (rejection_sample_method block): the same output distribution as token-wise
 # verification, more accepted draft tokens per step for sampled requests (T > 0). Gate on r2, 19 Nov 2026 (drafter
 # round 3): task scores and first-token distributions unchanged, greedy ids identical; T 1.0 +3.8 % accepted tokens and
 # +2.6 % tok/s at one request. Only the images below get it; earlier images keep token-wise verification.
 SPEC_BLOCK_IMAGE_SUFFIXES = ('qwen38-rocm10-vllm029-20261118-r3', 'qwen38-rocm10-vllm029-20261119-r4',
                              'qwen38-rocm10-vllm029-20261123-r5', 'qwen38-rocm102-vllm032-20261123-c1',
-                             'qwen38-rocm102-vllm032-20261123-c2', 'qwen38-rocm102-vllm032-20261123-c3', 'qwen38-rocm102-vllm032-20261123-c3b', 'qwen38-rocm102-vllm032-20261123-c4', 'qwen38-rocm102-vllm032-20261123-c5', 'qwen38-rocm102-vllm032-20261123-c6', 'qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261201-r8')
+                             'qwen38-rocm102-vllm032-20261123-c2', 'qwen38-rocm102-vllm032-20261123-c3', 'qwen38-rocm102-vllm032-20261123-c3b', 'qwen38-rocm102-vllm032-20261123-c4', 'qwen38-rocm102-vllm032-20261123-c5', 'qwen38-rocm102-vllm032-20261123-c6', 'qwen38-rocm102-vllm032-20261123-c7', 'qwen38-rocm102-vllm032-20261123-c8', 'qwen38-rocm102-vllm032-20261123-c9', 'qwen38-rocm102-vllm032-20261124-r6', 'qwen38-rocm102-vllm032-20261130-r7', 'qwen38-rocm102-vllm032-20261202-r8')
 LMHEAD_W8_POOL_BLOCKS = 88
 LMHEAD_W8_POOL_BYTES = LMHEAD_W8_POOL_BLOCKS * 14336000          # 1,261,568,000 B: what the FP8 head frees, as pool bytes
 W3_LONG_KV4_SYSMEM_LMHEAD_W8_CACHE_BYTES = (850 + LMHEAD_W8_POOL_BLOCKS) * 14336000
@@ -389,7 +396,7 @@ TIER_BYTES_BY_IMAGE_SUFFIX = {       # image name suffix: (stored, loaded) bytes
     'qwen38-rocm102-vllm032-20261123-c9': (24576, 19000),
     'qwen38-rocm102-vllm032-20261124-r6': (24576, 19000),
     'qwen38-rocm102-vllm032-20261130-r7': (24576, 19000),
-    'qwen38-rocm102-vllm032-20261201-r8': (24576, 19000),
+    'qwen38-rocm102-vllm032-20261202-r8': (24576, 19000),
 }
 KV4_POOL_TOKENS = {True: 569878, False: 451879}    # long-kv4 with prefix caching, keyed by: embedding in system memory
 KV4_POOL_TOKENS_LMHEAD_W8 = {True: 628877, False: 451879}   # the same with the FP8 lm_head (measured 6 Oct; the GPU-embedding budget is unchanged)
@@ -1547,7 +1554,21 @@ def weights_mode(args, environment):
         raise ValueError('this image serves the 3-bit W3A4 weights only: set PAITON_W3ROT_DIR to them or use '
                          f'run-3bit.sh; the MXFP4 weights run on image r5 with the launcher at tag '
                          f'{OLDER_IMAGES_LAUNCHER_TAG}')
+    if weights == 'w3a4':
+        refuse_w3sb_on_older_image(args, environment)
     return weights
+
+
+def refuse_w3sb_on_older_image(args, environment):
+    manifest = Path(environment.get('PAITON_W3ROT_DIR', '')).expanduser() / 'w3rot-manifest.json'
+    try:
+        weights_format = json.loads(manifest.read_text()).get('format')
+    except (OSError, ValueError, AttributeError):
+        return      # model_mounts reports a missing folder; the server checks the manifest itself
+    if weights_format == W3SB_FORMAT and not _image_parts(args)[0].endswith(W3SB_IMAGE_SUFFIXES):
+        raise ValueError(f'the 3-bit weights in PAITON_W3ROT_DIR are W3SB weights ({W3SB_FORMAT}), which this image '
+                         f'cannot load; drop --image to run the current image, or download the 7 November weights '
+                         f'(revision {W3_INT3_WEIGHTS_REVISION}) for an older image')
 
 
 def disk_cache_fingerprint(args, environment, weights, kv_mode, image):
