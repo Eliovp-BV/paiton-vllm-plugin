@@ -61,3 +61,16 @@ def test_same_blocks_as_vllm_where_no_null_follows_a_real_block():
     assert sent == list(range(1, 42))
     # a group without a window: nulls are left out, as in vLLM
     assert scheduler.chunk_src_block_ids([5, 0, 6, 7], 0, 4, False, True) == [5, 6, 7]
+
+
+def test_one_block_chunks_send_what_vllm_sends():
+    # the RAM tier (blocks_per_chunk 1): a chunk reaches a store only when its block is real, so the job is vLLM's
+    rng = random.Random(1)
+    for _ in range(500):
+        ids = [rng.choice((0, n + 1)) for n in range(64)]
+        chunks = [c for c in range(64) if ids[c]]  # the scheduler's rule: the chunk's last block is not null
+        sent, started = [], False
+        for c in chunks:
+            sent += scheduler.chunk_src_block_ids(ids, c, 1, True, started)
+            started = True
+        assert sent == [b for b in ids if b]
