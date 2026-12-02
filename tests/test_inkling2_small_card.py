@@ -59,7 +59,7 @@ class Inkling2SmallCard(unittest.TestCase):
         self.assertIn('16 GB profile', str(stop.exception))
         self.assertIn('not released yet', str(stop.exception))
 
-    @mock.patch.object(server, 'SMALL_CHUNK', 256)  # the plan table's 256 prompt tokens per forward
+    @mock.patch.object(server, 'V130_CHUNK', 256)  # the plan table's 256 prompt tokens per forward (the step without ConvTail)
     @mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'})  # the shipped conv rule: these numbers are from it
     def test_dflash2_drafter_takes_its_size_and_its_cache_from_the_pool(self):
         own = float(self.run_small(self.host(28, 15.6), 15.9, 32768, True, False, 'bf16')[1]['PAITON_INK2_EXPERT_POOL_GIB'])
@@ -68,7 +68,7 @@ class Inkling2SmallCard(unittest.TestCase):
                                + (cache_bytes(32768, 1, 256, drafter='dflash2') - cache_bytes(32768, 1, 256, drafter=True)) / GIB,
                                delta=0.011)
 
-    @mock.patch.object(server, 'SMALL_CHUNK', 256)  # the plan table's 256 prompt tokens per forward
+    @mock.patch.object(server, 'V130_CHUNK', 256)  # the plan table's 256 prompt tokens per forward (the step without ConvTail)
     @mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'})  # the shipped conv rule: these numbers are from it
     def test_pool_matches_the_plan_table(self):
         # PLAN.md section 1: a 15.9 GiB card keeps 9.39 GiB of experts at 32K and 8.26 at 64K with the drafter; since
@@ -81,7 +81,7 @@ class Inkling2SmallCard(unittest.TestCase):
             self.assertEqual(args[args.index('--max-model-len') + 1], str(context))
         self.assertIn('hit rate 0.9', self.run_small(self.host(28, 15.6), 15.9, 32768, True, False, 'bf16')[2])
 
-    @mock.patch.object(server, 'SMALL_CHUNK', 256)  # the plan table's 256 prompt tokens per forward
+    @mock.patch.object(server, 'V130_CHUNK', 256)  # the plan table's 256 prompt tokens per forward (the step without ConvTail)
     @mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'})  # the shipped conv rule: these numbers are from it
     def test_arguments_and_environment(self):
         args, env, _ = self.run_small(self.host(28, 15.6), 15.9, 32768, True, False, 'bf16')

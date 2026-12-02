@@ -86,6 +86,7 @@ SMALL_CONTEXT = 65536
 # mirrored against its 512): first token at 32K 24.19 -> 13.21 s, decode 109.3 -> 109.6 tok/s, the same tokens and
 # top-20 logprobs. --prefill-chunk picks another.
 SMALL_CHUNK = 1280
+V130_CHUNK = 512        # the pool path's step without ConvTail (PAITON_INK2_POOL_TAIL=0, the 16 GB disk tier), as v1.3.0
 FULL_CHUNK = 2048        # the 32 GB path's default --max-num-batched-tokens (command() reads it)
 SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
@@ -188,10 +189,12 @@ def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, ch
     """(vLLM arguments, environment, plan) of the 16 GB profile; stops with the reason when it cannot run here.
     `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's. `disk`: the disk tier serves this start."""
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
-    chunk = chunk or SMALL_CHUNK
     # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0. The disk tier keeps it: with ConvTail and the drafter it
     # restored nothing (2 Dec 2026, 16 GB: 0 against v1.3.0's 31,744 tokens); the tier's own tail is RAM-only (TIER_TAIL)
     tail = os.environ.get('PAITON_INK2_POOL_TAIL', '0' if disk else '1') == '1'
+    # without ConvTail the window rule's cache grows with the step: 1,280 rows left 7.18 GiB of experts on the card
+    # (decode ~20 % slower), so v1.3.0's 512-row step and plan come back with it
+    chunk = chunk or (SMALL_CHUNK if tail else V130_CHUNK)
     pool, cache = pool_gib(free, context, chunk, drafter, vision, kv, tail)
     ws = step_ws_gib(chunk)
     # --vision: the image encoder's startup scratch is freed at the hand-over to the step workspace (native_vision), so

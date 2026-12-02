@@ -340,6 +340,11 @@ class Inkling2Launcher(unittest.TestCase):
         self.assertEqual(tail('--host-cache-gib', '8'), '1')
         with mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '1'}):  # docker run -e wins
             self.assertEqual(tail('--extend-cache', 'disk'), '1')
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(server, 'DISK_ROOT', Path(root) / 'kv-disk'):
+            argv = self.started('--dry-run', '15.9', '--extend-cache', 'disk', PAITON_HOST_PIN_LIMIT_GIB='64')[0]
+        self.assertEqual(argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')], str(server.V130_CHUNK))  # the last one wins  # v1.3.0's step and plan
+        argv = self.started('--dry-run', '15.9')[0]
+        self.assertEqual(argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')], str(server.SMALL_CHUNK))  # the last one wins
 
     def test_16gb_plan_counts_tail_and_step_workspace(self):
         def plan(chunk=1280, vision=False, **preset):
