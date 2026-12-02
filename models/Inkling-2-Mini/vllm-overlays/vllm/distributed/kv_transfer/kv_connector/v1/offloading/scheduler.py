@@ -174,6 +174,35 @@ def resolve_mamba_align_size(
     return mamba_align_size
 
 
+def chunk_src_block_ids(
+    block_ids: Sequence[int],
+    chunk_idx: int,
+    blocks_per_chunk: int,
+    is_sliding_window: bool,
+    started: bool,
+) -> list[int]:
+    """Paiton (not in vLLM): the GPU blocks a store sends for one chunk of a group.
+
+    The worker packs a group's blocks one after the other from the first block sent, so only the nulls before that
+    block may be left out (``started``: an earlier chunk of this store sent one). After it a null block of a window
+    group is sent as block 0, and the blocks behind it keep their slots. vLLM leaves every null out, which is the
+    same where no null follows a real block. A window group whose manager backs single blocks (Inkling's
+    ConvTailManager) has nulls between the real blocks of a chunk: with 16 blocks per chunk the conv chunk before a
+    hit boundary held the EAGLE tail in slot 0 and the state a restore reads in slot 15; they were stored in slots 0
+    and 1 and the restored prompt gave another reply (2 Dec 2026). Block 0 is the null block: its rows are never read
+    back as state, since a chunk is stored only when its last block is real and a load writes a null slot to block 0
+    again.
+    """
+    first = chunk_idx * blocks_per_chunk
+    ids = list(block_ids[first : first + blocks_per_chunk])
+    if not is_sliding_window:
+        return [block_id for block_id in ids if block_id]
+    if not started:
+        while ids and not ids[0]:
+            del ids[0]
+    return ids
+
+
 class SchedulerOffloadConfig(NamedTuple):
     kv_group_configs: tuple[GroupOffloadConfig, ...]
     blocks_per_chunk: int
@@ -1779,18 +1808,28 @@ class OffloadingConnectorScheduler:
                     )
 
                     gpu_block_idx = chunk_idx * blocks_per_chunk
-                    for i in range(blocks_per_chunk):
-                        block_id = block_ids[gpu_block_idx + i]
-                        if block_id == 0:
-                            continue
-                        if start_gpu_block_idx is None:
-                            start_gpu_block_idx = gpu_block_idx + i
-                        src_block_ids.append(block_id)
-                        num_group_blocks += 1
-                        if is_sliding_window:
-                            fenced_block_ids.append(block_id)
-                        else:
-                            deferred_fence_block_ids.append(block_id)
+                    chunk_block_ids = chunk_src_block_ids(
+                        block_ids,
+                        chunk_idx,
+                        blocks_per_chunk,
+                        is_sliding_window,
+                        start_gpu_block_idx is not None,
+                    )
+                    if not chunk_block_ids:
+                        continue
+                    if start_gpu_block_idx is None:
+                        start_gpu_block_idx = next(
+                            i
+                            for i in range(gpu_block_idx, gpu_block_idx + blocks_per_chunk)
+                            if block_ids[i]
+                        )
+                    src_block_ids.extend(chunk_block_ids)
+                    num_group_blocks += len(chunk_block_ids)
+                    (
+                        fenced_block_ids
+                        if is_sliding_window
+                        else deferred_fence_block_ids
+                    ).extend(block_id for block_id in chunk_block_ids if block_id)
 
                 group_sizes.append(num_group_blocks)
                 block_indices.append(start_gpu_block_idx or 0)
