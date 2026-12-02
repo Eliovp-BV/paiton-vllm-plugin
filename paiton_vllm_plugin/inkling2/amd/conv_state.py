@@ -111,15 +111,19 @@ TAIL = os.environ.get("PAITON_INK2_POOL_TAIL") == "1" or not float(os.environ.ge
 # request -> the positions vLLM keeps a tail at whatever the retention interval: what its cache_blocks passes to
 # reachable_block_mask as reachable_boundaries (the replay boundaries of the prompt and a shared-prefix junction)
 REACH: dict[str, list[int]] = {}
-# request -> num_prompt_tokens - 1 while a drafter is on (EAGLE-style replay boundaries above). vLLM's offloading
-# connector annotates no group as the drafter's, so it stores and looks up the conv state at this unshifted boundary
-# (its scheduler's reachable_boundaries); without a tail there, the RAM and disk tiers never restored a prompt with
-# the drafter on (v1.3.0, found 2 Dec 2026). One more block per request. On with PAITON_INK2_TIER_TAIL=1, which the
-# launcher sets for the RAM tier only (one-block offload chunks). shortcut: the disk tier's 16-block chunks need the
-# tail on the chunk boundary, and a chunk with null conv blocks restored the wrong state in a test (2 Dec); keep it off
-# there until the v1.4.1 fix.
+# request -> num_prompt_tokens - 1 while a tier needs a tail of its own: with a drafter on (EAGLE-style replay
+# boundaries above; vLLM's offloading connector annotates no group as the drafter's, so it stores and looks up the conv
+# state at this unshifted boundary, its scheduler's reachable_boundaries), or with chunks of more than one block (a hit
+# boundary the card's own tails do not sit on). Without that tail the RAM and disk tiers never restored a prompt with
+# the drafter on (v1.3.0, found 2 Dec 2026), and the disk tier restored one without a drafter only where a prefill
+# step or the prompt happened to end at its boundary. One more block per request.
 PLAIN: dict[str, int] = {}
-TIER_TAIL = os.environ.get("PAITON_INK2_TIER_TAIL") == "1"
+# Blocks per chunk of the tier, 0 without one: the launcher sets PAITON_INK2_TIER_TAIL to the value it gives the
+# connector (1 for the RAM tier, 16 for the disk tier). The connector aligns a hit to that many full-attention blocks,
+# so the tail sits before that boundary, in the last block of the conv chunk the connector stores. Not read from
+# vLLM's config: the engine builds the cache managers with no config in context (get_current_vllm_config() gives a
+# default one there, chunk 1).
+TIER_TAIL = int(os.environ.get("PAITON_INK2_TIER_TAIL") or 0)
 
 
 def _note_reach() -> bool:
@@ -145,7 +149,7 @@ def _note_reach() -> bool:
         REACH[request.request_id] = [
             *replay_boundaries(request.num_prompt_tokens, c.scheduler_block_size, use_eagle=eagle),
             *([request.shared_prefix_boundary] if request.shared_prefix_boundary else [])]
-        if eagle:
+        if eagle or TIER_TAIL > 1:
             PLAIN[request.request_id] = request.num_prompt_tokens - 1
         return original(self, request, *args, **kwargs)
 
@@ -177,7 +181,8 @@ class ConvTailManager(ConvStateManager):
         self._freed_to: dict[str, int] = {}  # request -> block index below which remove_skipped_blocks is done
         if TIER_TAIL and kwargs.get("kv_cache_group_id") == 0:
             logging.getLogger("vllm.paiton.inkling2.conv_tail").info(
-                "[paiton.conv_tail] RAM tier: with a drafter the prompt-end conv tail is kept for the tier too")
+                "[paiton.conv_tail] prompt-cache tier, %d blocks per chunk: with a drafter the conv tail before the "
+                "tier's hit boundary is kept too", TIER_TAIL)
 
     def _point(self) -> tuple[int, int, int]:
         """(blocks between resume points, blocks one point holds, its shift): reachable_block_mask's dense tails."""
@@ -206,9 +211,9 @@ class ConvTailManager(ConvStateManager):
             start_block=start, end_block=end, alignment_tokens=self.cache_hit_alignment_tokens,
             kv_cache_spec=self.kv_cache_spec, use_eagle=self.use_eagle, retention_interval=retention,
             reachable_boundaries=REACH.get(request_id, ()), dcp_world_size=self.dcp_world_size)
-        if TIER_TAIL and mask is not None and self.use_eagle and request_id in PLAIN:  # the RAM tier's boundary
-            plain = self.reachable_block_mask(
-                start_block=start, end_block=end, alignment_tokens=self.cache_hit_alignment_tokens,
+        if TIER_TAIL and mask is not None and request_id in PLAIN:  # the tier's boundary
+            plain = self.reachable_block_mask(  # the call the connector's scheduler makes for its store mask
+                start_block=start, end_block=end, alignment_tokens=self.cache_hit_alignment_tokens * TIER_TAIL,
                 kv_cache_spec=self.kv_cache_spec, use_eagle=False, retention_interval=retention,
                 reachable_boundaries=(PLAIN[request_id],), dcp_world_size=self.dcp_world_size)
             mask = mask if plain is None else [a or b for a, b in zip(mask, plain)]

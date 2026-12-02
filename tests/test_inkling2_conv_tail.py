@@ -21,7 +21,7 @@ from paiton_vllm_plugin.inkling2.cache_plan import KEEP_TOKENS, conv_blocks  # n
 from test_inkling2_conv_state import (  # noqa: E402
     BS, KW, SAME_STEP, W, hits_case, request, same_step_case, served, tokens)
 
-conv_state.TIER_TAIL = True  # the launcher's RAM-tier setting (PAITON_INK2_TIER_TAIL=1): checked here with and without
+conv_state.TIER_TAIL = 1  # the launcher's RAM-tier setting (PAITON_INK2_TIER_TAIL=1); 16, the disk tier's, below
 ALIGN, POOL = 64, 8192  # ALIGN: the hit alignment with the kv4 cache (full visits in 64-token blocks)
 SPEC = ConvTailSpec(block_size=BS, sliding_window=W, **KW)  # retention 0: vLLM's default
 RETENTIONS = [0, None, 256]
@@ -48,8 +48,8 @@ def serve(m, pool, prompt, chunk, drafts, steps, seed=0):
     written (also while the step is still in flight), nothing is left when the request ends."""
     rng, rid, free0 = random.Random(seed), "r", pool.get_num_free_blocks()
     REACH[rid] = boundaries(prompt, m.cache_hit_alignment_tokens, m.use_eagle, seed)  # the hook's part
-    if m.use_eagle:
-        conv_state.PLAIN[rid] = prompt - 1  # the hook's part with a drafter on
+    if m.use_eagle or conv_state.TIER_TAIL > 1:
+        conv_state.PLAIN[rid] = prompt - 1  # the hook's part with a drafter on, or with the disk tier
     written, peak, starts = {}, 0, [0, 0]  # starts: first token of the two latest steps
 
     def taps_ok(start):
@@ -84,9 +84,9 @@ def serve(m, pool, prompt, chunk, drafts, steps, seed=0):
             m.kv_cache_spec.retention_interval, REACH[rid])
         if m.cache_hit_alignment_tokens == KEEP_TOKENS or m.kv_cache_spec.retention_interval is not None:
             assert all(r for r, a in zip(m._real(rid, 0, -(-prompt // BS), first), asked or ()) if a)
-        if conv_state.TIER_TAIL and m.kv_cache_spec.retention_interval is not None:  # what the RAM tier stores
+        if conv_state.TIER_TAIL and m.kv_cache_spec.retention_interval is not None:  # what the tier stores
             stored = SlidingWindowManager.reachable_block_mask(
-                0, -(-prompt // BS), m.cache_hit_alignment_tokens, m.kv_cache_spec, False,
+                0, -(-prompt // BS), m.cache_hit_alignment_tokens * conv_state.TIER_TAIL, m.kv_cache_spec, False,
                 m.kv_cache_spec.retention_interval, (prompt - 1,))
             assert all(r for r, a in zip(m._real(rid, 0, -(-prompt // BS), first), stored or ()) if a), (prompt, chunk)
     done = 0
@@ -116,6 +116,34 @@ def test_taps_blocks_and_no_leak(chunk, eagle, align, retention):
             m, pool = manager(eagle=eagle, align=align, chunk=chunk, retention=retention)
             peak = serve(m, pool, prompt, chunk, drafts, steps=40, seed=prompt)
             assert peak <= m.max_admission_blocks_per_request, (prompt, chunk, drafts, peak)
+
+
+@pytest.mark.parametrize("retention", [0, 1024])
+@pytest.mark.parametrize("align", [16, 64])
+@pytest.mark.parametrize("eagle", [False, True])
+def test_disk_tier_tail_is_the_last_block_of_the_chunk_the_tier_stores(monkeypatch, eagle, align, retention):
+    # the disk tier: 16 blocks per chunk, a hit aligned to 16 full-attention blocks (1,024 tokens with the kv4 cache).
+    # The offload scheduler stores a conv chunk (16 conv blocks) only when its last block is real on the card.
+    monkeypatch.setattr(conv_state, "TIER_TAIL", 16)
+    hit, per = align * 16, 16
+    for prompt in (31755, 146186, 146192, hit, hit + 1, hit + 2, 2 * hit - 1, 5 * hit + align, 5 * hit + align + 1, 77):
+        for chunk in (512, 1280, 2048):
+            m, pool = manager(eagle=eagle, align=align, chunk=chunk, retention=retention)
+            if prompt < 8192:
+                serve(m, pool, prompt, chunk, 5, steps=3, seed=prompt)  # taps, counts and the store mask, as above
+            REACH["q"], conv_state.PLAIN["q"] = [*replay_boundaries(prompt, align, eagle)], prompt - 1
+            real = m._real("q", 0, -(-prompt // BS), 10 ** 9)  # the resume points alone
+            boundary = (prompt - 1) // hit * hit  # where the tier's hit ends
+            assert boundary == 0 or real[boundary // BS - 1], (prompt, chunk)
+            if retention == 0 and boundary:  # one block more than without a tier, in that chunk's last slot
+                monkeypatch.setattr(conv_state, "TIER_TAIL", 0)
+                bare = m._real("q", 0, -(-prompt // BS), 10 ** 9)
+                monkeypatch.setattr(conv_state, "TIER_TAIL", 16)
+                extra = [i for i, (a, b) in enumerate(zip(real, bare)) if a != b]
+                assert extra in ([], [boundary // BS - 1]) and (boundary // BS - 1) % per == per - 1
+            REACH.pop("q"), conv_state.PLAIN.pop("q")
+    # the cuts of the gate (kv4): 31,755 -> block 7,935 (tokens 31,740..31,743), 146,186 -> block 36,351
+    assert [((p - 1) // 1024 * 1024) // BS - 1 for p in (31755, 146186)] == [7935, 36351]
 
 
 def test_holds_far_less_than_the_dense_manager():

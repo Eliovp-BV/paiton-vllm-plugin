@@ -86,7 +86,7 @@ SMALL_CONTEXT = 65536
 # mirrored against its 512): first token at 32K 24.19 -> 13.21 s, decode 109.3 -> 109.6 tok/s, the same tokens and
 # top-20 logprobs. --prefill-chunk picks another.
 SMALL_CHUNK = 1280
-V130_CHUNK = 512        # the pool path's step without ConvTail (PAITON_INK2_POOL_TAIL=0, the 16 GB disk tier), as v1.3.0
+V130_CHUNK = 512        # the pool path's step without ConvTail (PAITON_INK2_POOL_TAIL=0), as v1.3.0
 FULL_CHUNK = 2048        # the 32 GB path's default --max-num-batched-tokens (command() reads it)
 SMALL_HEADROOM_MIB = 0   # the pool path's allocator cap (VRAM_HEADROOM_MIB on the 32 GB path); its plan keeps the GiB free
 SMALL_FIXED_GIB = 4.67   # resident besides experts and cache, drafter on: decoder, head rows, drafter, runtime, KFD headroom
@@ -185,13 +185,11 @@ def step_ws_gib(rows):
     return w0 + (w1 - w0) * (rows - r0) / (r1 - r0)  # shortcut: linear between served sizes; ask the library for others
 
 
-def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None, disk=False):
+def small_card(free, context, drafter, vision, kv, need_pool=True, host=None, chunk=None):
     """(vLLM arguments, environment, plan) of the 16 GB profile; stops with the reason when it cannot run here.
-    `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's. `disk`: the disk tier serves this start."""
+    `host`: (MemAvailable GiB, GTT room GiB) to plan for instead of this host's."""
     # drafter: False, True or 'dspark' (the model's own), or 'dflash2'
-    # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0. The disk tier keeps it: with ConvTail and the drafter it
-    # restored nothing (2 Dec 2026, 16 GB: 0 against v1.3.0's 31,744 tokens); the tier's own tail is RAM-only (TIER_TAIL)
-    tail = os.environ.get('PAITON_INK2_POOL_TAIL', '0' if disk else '1') == '1'
+    tail = os.environ.get('PAITON_INK2_POOL_TAIL', '1') == '1'  # PAITON_INK2_POOL_TAIL=0: vLLM's window rule, as v1.3.0
     # without ConvTail the window rule's cache grows with the step: 1,280 rows left 7.18 GiB of experts on the card
     # (decode ~20 % slower), so v1.3.0's 512-row step and plan come back with it
     chunk = chunk or (SMALL_CHUNK if tail else V130_CHUNK)
@@ -376,7 +374,7 @@ def tier_settings(host_cache_gib, extend_cache, pinned_gib=0.0):
     args = ['--kv-offloading-size', f'{ram:g}', '--kv-offloading-backend', 'native']
     if choice == 'ram':
         os.environ['PAITON_HOST_KV_PRIVATE'] = '1'
-        os.environ['PAITON_INK2_TIER_TAIL'] = '1'  # conv_state.PLAIN: with the drafter on, the tier restores (v1.4.0)
+        os.environ['PAITON_INK2_TIER_TAIL'] = '1'  # conv_state.TIER_TAIL: the tier's blocks per chunk (vLLM's 1)
         return args, (f'prompt-cache tier: {ram:g} GiB of system memory (--extend-cache {extend_cache}: largest this '
                       'host can pin now)' if extend_cache else f'prompt-cache tier: {ram:g} GiB of system memory')
     # Disk: the stage is a /dev/shm file (the tiering spec maps one), which a container needs room for.
@@ -384,6 +382,9 @@ def tier_settings(host_cache_gib, extend_cache, pinned_gib=0.0):
     if shm < ram + 0.5:
         raise SystemExit(f'--extend-cache disk stages {ram:g} GiB in /dev/shm, which holds {shm:.1f} GiB here: run the '
                          f'container with --ipc=private --shm-size={math.ceil(STAGING_GIB) + 1}g (serve-docker.sh does)')
+    # conv_state.TIER_TAIL: the conv tail before the tier's hit boundary. Set before the folder key is taken, so files
+    # of v1.4.0 and earlier (conv chunks stored without it, some with blocks in the wrong slot) are never read
+    os.environ['PAITON_INK2_TIER_TAIL'] = str(DISK_BLOCKS_PER_CHUNK)
     folder = disk_folder()
     DISK_ROOT.mkdir(parents=True, exist_ok=True)
     cap = min(DISK_MAX_GIB, DISK_FREE_SHARE * (shutil.disk_usage(DISK_ROOT).free / 2 ** 30
@@ -544,10 +545,8 @@ def main():
             raise SystemExit(f'--max-num-seqs {seqs[-1]}: a card that cannot hold every expert serves one request at a time '
                              f'(this card has {free:.1f} GiB free VRAM; its cache and expert pool are planned for one '
                              "request); more requests wait in vLLM's queue")
-        disk = not args.host_cache_gib and (args.extend_cache == 'disk' or args.extend_cache == 'auto'
-                                            and auto_tier(tier_limit_gib(EMBED_GIB + EXPERTS_GIB)) == 'disk')
         small, env, note = small_card(free, args.max_model_len or SMALL_CONTEXT, drafter, args.vision, kv,
-                                      need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk, disk=disk)
+                                      need_pool=args.dry_run is None, host=host, chunk=args.prefill_chunk)
         print(json.dumps({'card_profile': note}), flush=True)
         for name, value in env.items():
             os.environ.setdefault(name, value)  # `docker run -e` wins

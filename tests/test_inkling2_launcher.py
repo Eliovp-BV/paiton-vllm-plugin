@@ -327,22 +327,22 @@ class Inkling2Launcher(unittest.TestCase):
         argv, _ = self.started('--dry-run', '31.8', '--max-num-seqs', '8')  # the 32 GB start takes it
         self.assertEqual(argv[-1], '8')
 
-    def test_16gb_disk_tier_keeps_the_v130_conv_rule(self):
-        # ConvTail + the drafter + the disk tier restored 0 tokens on 16 GB (2 Dec 2026; v1.3.0: 31,744 of 31,755)
+    def test_16gb_disk_tier_serves_conv_tail_and_its_step(self):
+        # v1.4.0 kept vLLM's window rule and v1.3.0's 512-token step here: ConvTail's tier tail was RAM-only
         def tail(*arguments, limit='64'):
             with tempfile.TemporaryDirectory() as root, mock.patch.object(server, 'DISK_ROOT', Path(root) / 'kv-disk'):
                 lines = self.started('--dry-run', '15.9', *arguments, PAITON_HOST_PIN_LIMIT_GIB=limit)[1]
             return next(line['environment'] for line in lines if 'environment' in line).get('PAITON_INK2_POOL_TAIL')
         self.assertEqual(tail(), '1')
-        self.assertEqual(tail('--extend-cache', 'disk'), '0')
-        self.assertEqual(tail('--extend-cache', 'auto', limit='12'), '0')  # auto picks disk under 1.25 x the card pool
+        self.assertEqual(tail('--extend-cache', 'disk'), '1')
+        self.assertEqual(tail('--extend-cache', 'auto', limit='12'), '1')  # auto picks disk under 1.25 x the card pool
         self.assertEqual(tail('--extend-cache', 'auto'), '1')  # auto picks ram
         self.assertEqual(tail('--host-cache-gib', '8'), '1')
-        with mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '1'}):  # docker run -e wins
-            self.assertEqual(tail('--extend-cache', 'disk'), '1')
+        with mock.patch.dict(os.environ, {'PAITON_INK2_POOL_TAIL': '0'}):  # docker run -e wins
+            self.assertEqual(tail('--extend-cache', 'disk'), '0')
         with tempfile.TemporaryDirectory() as root, mock.patch.object(server, 'DISK_ROOT', Path(root) / 'kv-disk'):
             argv = self.started('--dry-run', '15.9', '--extend-cache', 'disk', PAITON_HOST_PIN_LIMIT_GIB='64')[0]
-        self.assertEqual(argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')], str(server.V130_CHUNK))  # the last one wins  # v1.3.0's step and plan
+        self.assertEqual(argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')], str(server.SMALL_CHUNK))  # the last one wins
         argv = self.started('--dry-run', '15.9')[0]
         self.assertEqual(argv[len(argv) - argv[::-1].index('--max-num-batched-tokens')], str(server.SMALL_CHUNK))  # the last one wins
 
@@ -567,12 +567,13 @@ class Inkling2CacheTier(unittest.TestCase):
     def test_disk_tier_and_its_folder_key(self):
         os.environ.pop('PAITON_INK2_TIER_TAIL', None)
         args, _ = server.tier_settings(None, 'disk')
-        self.assertNotIn('PAITON_INK2_TIER_TAIL', os.environ)  # the conv tail for the tier is RAM-only (conv_state.PLAIN)
+        self.assertEqual(os.environ['PAITON_INK2_TIER_TAIL'], '16')  # conv_state: the conv tail before a 16-block chunk end
         self.assertEqual(args[:4], ['--kv-offloading-size', f'{server.STAGING_GIB:g}', '--kv-offloading-backend', 'native'])
         self.assertEqual(args[args.index('--prefix-caching-hash-algo') + 1], 'sha256')
         config = json.loads(args[args.index('--kv-transfer-config') + 1])
         self.assertEqual(config['kv_connector_extra_config']['spec_name'], 'TieringOffloadingSpec')
         self.assertEqual(config['kv_connector_extra_config']['blocks_per_chunk'], 16)   # 9 MiB files: 4x faster restores
+        self.assertEqual(server.DISK_BLOCKS_PER_CHUNK, 16)
         folder = config['kv_connector_extra_config']['secondary_tiers'][0]['root_dir']
         self.assertEqual(folder, str(server.disk_folder()))
         with mock.patch.dict(os.environ, {'PAITON_INK2_PROJ': 'int8'}):   # other cached values, other folder
@@ -582,6 +583,7 @@ class Inkling2CacheTier(unittest.TestCase):
         self.assertNotIn('PAITON_HOST_KV_PRIVATE', os.environ)
 
     def test_over_full_disk_tier_drops_other_configurations_first(self):
+        os.environ['PAITON_INK2_TIER_TAIL'] = '16'  # part of the folder key: the disk start sets it before it takes the key
         mine, other = server.disk_folder(), server.DISK_ROOT / 'other'
         for folder in (mine, other):
             folder.mkdir(parents=True)
