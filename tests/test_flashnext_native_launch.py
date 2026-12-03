@@ -745,10 +745,20 @@ def test_native_prefix_caching_routes_to_cache_mode(lf, monkeypatch, tmp_path, c
     out, argv, env, vols, inner = dry(lf, monkeypatch, tmp_path, capsys, '--fn-worker', 'native', '--prefix-caching', mode='decode')
     assert '--mode 3bit-long-cache-mtp-native' in out and env['PAITON_FN_MODE_NAME'] == '3bit-long-cache-mtp-native'
     assert '"num_speculative_tokens": 3' in inner and '--max-model-len 262144' in inner
-    for gtt, extra in ((59.0, ()), (200.0, ('--host-pools', 'userptr'))):   # a smaller host (or user-pointer pools): MTP off, not refused
-        out, argv, env, vols, inner = dry_gtt(lf, monkeypatch, tmp_path, capsys, gtt, 'decode', '--fn-worker', 'native', '--prefix-caching', *extra)
+    for gtt, extra in ((59.0, ()), (200.0, ('--host-pools', 'userptr'))):   # GTT short (or user-pointer pools asked for)
+        # 3 Dec: enough RAM (a 96 GiB host) keeps MTP on user-pointer pools; less (a 64 GiB host) gets MTP off, not refused
+        out, argv, env, vols, inner = dry_gtt(lf, monkeypatch, tmp_path, capsys, gtt, 'decode', '--fn-worker', 'native', '--prefix-caching', '--memory', '96', *extra)
+        assert '--mode 3bit-long-cache-mtp-native on user-pointer host pools' in out and 'WARNING: --mode decode' not in out
+        assert env['PAITON_FN_MODE_NAME'] == '3bit-long-cache-mtp-native' and '"num_speculative_tokens": 3' in inner
+        assert env.get('HSA_USERPTR_FOR_PAGED_MEM') != '0' and env['PAITON_FN_KVT_COEXIST'] == '1'
+        out, argv, env, vols, inner = dry_gtt(lf, monkeypatch, tmp_path, capsys, gtt, 'decode', '--fn-worker', 'native', '--prefix-caching', '--memory', '62', *extra)
         assert 'this host gets --mode 3bit-cache-native (speculative decoding off)' in out and 'WARNING: --mode decode' not in out
         assert env['PAITON_FN_MODE_NAME'] == '3bit-cache-native' and 'num_speculative_tokens' not in inner
+    # 3 Dec: --extend-cache keeps the 7 Nov image and tier settings (the disk tier has no gate on the kvc executor yet)
+    out, argv, env, vols, inner = dry(lf, monkeypatch, tmp_path, capsys, '--fn-worker', 'native', '--prefix-caching', '--extend-cache', 'ram', mode='decode')
+    assert env['PAITON_FN_FNEXEC_LIB'] == '/opt/paiton/runtime/fnexec-pc/libpaiton_fnexec.so' and '20261107-hib-v1@sha256:4c952985' in ' '.join(argv)
+    assert env['PAITON_FN_EARLY_TOKENS'] == '0' and env['PAITON_FN_MALL_PF'] == 'off' and 'PAITON_FN_KVT_COEXIST' not in env
+    assert lf.MODES['3bit-long-cache-mtp-native']['image_key'] == 'image_3bit_cache_kvc'   # the mode record itself is not changed
     monkeypatch.setattr(lf, 'gtt_limits_gib', lambda gpus: (64.0, 64.0))   # a 128 GB host: 4-bit native refused, the 3-bit mode named
     monkeypatch.setattr(sys, 'argv', ['launch-flashnext.py', '--mode', '4bit-long-native', '--prefix-caching', '--devices', 'GPU-0,GPU-1',
                                       '--cache', str(tmp_path / 'cache')])

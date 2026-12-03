@@ -4154,6 +4154,17 @@
         "manifest_by_drafter": {
           "stock": "manifest-3bit-long-cache-mtp-native-stock.json"
         },
+        "extend_cache_as": {
+          "image_key": "image_4bit_native",
+          "lib_dir_mount": "/opt/paiton/runtime/fnexec-pc",
+          "env": {
+            "PAITON_FN_KV_TIER": "1",
+            "PAITON_FN_EARLY_TOKENS": "0",
+            "PAITON_FN_MALL_PF": "off"
+          },
+          "trade": "with --extend-cache this mode runs as in the 20261107 release (image 20261107-hib-v1, PAITON_FN_EARLY_TOKENS=0 and PAITON_FN_MALL_PF=off with the tier: BetterBench standard decode 215.4 tok/s): the disk tier is not gated next to early token return yet",
+          "note": "session hibernation (--extend-cache) keeps the 7 November image and tier settings until the disk tier has its own gate on the 20261203 executor"
+        },
         "kv_tier": {
           "kv_transfer_config": {
             "kv_connector": "OffloadingConnector",
@@ -4175,7 +4186,7 @@
             "min_gib_per_gpu": 2,
             "host_reserve_gib": 8
           },
-          "trade": "the RAM tier runs next to early token return and the MALL prefetch (PAITON_FN_KVT_COEXIST=1, image 20261203-kvc-v1): measured 2 to 3 Dec, BetterBench standard decode 252.6 tok/s with the tier on (215.5 on the 20261107-hib-v1 image, which turned both off with the tier); mirrored old, new, new, old"
+          "trade": "the RAM tier runs next to early token return and the MALL prefetch (PAITON_FN_KVT_COEXIST=1, image 20261203-kvc-v1): BetterBench standard decode 252.6 tok/s with the tier on (215.4 on the 20261107-hib-v1 image, which turned both off with the tier); mirrored old, new, new, old, 3 Dec, on the image as built"
         },
         "torch_reference_mode": "prefill-long"
       }

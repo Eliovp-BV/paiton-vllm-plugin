@@ -414,6 +414,7 @@ def pinned_host_gib(spec, expert_gib_total, ranks):
     else: host = max(0.0, per_rank - float(kv.get('vram_gib', per_rank)))
     return host * ranks
 
+SMALL_HOST_MTP_MARGIN_GIB = 8.0   # 3-bit --prefix-caching keeps MTP on user-pointer pools when MemAvailable holds the host tables + this (gated at 96 GiB; 64 GiB keeps the no-MTP mode)
 MEM_CAP_GIB = None   # --memory: the container's RAM limit; every RAM / GTT figure below is read as if the host had this much
 
 def meminfo_gib(field):
@@ -1133,14 +1134,22 @@ def main():
         print(f'mode {a.mode}{" --fn-worker native" if a.fn_worker else ""}: --mode {alias} (the native worker in this mode\'s configuration'
               f'{"; the default, --fn-worker torch for the torch worker" if native_default else ""})'); a.mode = alias; m = MODES[a.mode]
     cm = (m.get('native') or {}).get('cache_mode'); small = (m.get('native') or {}).get('cache_mode_small_host')
-    if a.prefix_caching and small:   # 3-bit: the MTP cache mode needs the GTT host pools (as the speculative native worker is measured)
+    if a.prefix_caching and small:   # 3-bit: the MTP cache mode is measured on GTT host pools, and on user-pointer pools down to 96 GiB
         why = gtt_pools_short((a.devices.split(',') if a.devices else amd_gpus())[:COMMON['tp']])
-        if why:
-            print(f'mode {a.mode} --prefix-caching: {why} (speculative decoding with prefix caching, --mode {cm}, needs the GTT host pools: '
-                  f'about 120 GiB of RAM or more at the default GTT limit); this host gets --mode {small} (speculative decoding off)')
+        need = COMMON['host_pools']['gtt_need_gib'] + SMALL_HOST_MTP_MARGIN_GIB; avail = meminfo_gib('MemAvailable')
+        if why and avail is not None and avail >= need:
+            print(f'mode {a.mode} --prefix-caching: {why}; --mode {cm} on user-pointer host pools (speculative decoding stays on: '
+                  f'available RAM {avail:.0f} GiB >= {need:g} GiB)')
+        elif why:
+            print(f'mode {a.mode} --prefix-caching: {why} and available RAM {"unknown" if avail is None else f"{avail:.0f} GiB"} < {need:g} GiB '
+                  f'(speculative decoding with prefix caching, --mode {cm}); this host gets --mode {small} (speculative decoding off)')
             cm = small
     if a.prefix_caching and cm:   # native prefix caching: the mode's cache variant (align mode, 2048-token blocks; MTP on, 3-bit small hosts: MTP off)
         print(f'mode {a.mode} --prefix-caching: --mode {cm} ({MODES[cm]["note"]})'); a.mode = cm; m = MODES[a.mode]
+    eca = (m.get('native') or {}).get('extend_cache_as')
+    if eca and a.extend_cache:   # the disk tier has no gate on the 20261203 executor yet: session hibernation keeps the 7 Nov image and tier settings
+        m = json.loads(json.dumps(m)); m['image_key'] = eca['image_key']; m['native']['lib_dir_mount'] = eca['lib_dir_mount']
+        m['native']['kv_tier'].update(env=eca['env'], trade=eca['trade'])
     if a.fn_worker == 'torch' and alias and not m.get('native'):   # --mode 4bit --fn-worker torch: this mode's torch worker (as the r3 release)
         print(f'mode {a.mode} --fn-worker torch: the torch worker (the native default is --mode {alias})'); a.fn_worker = None
     if (a.fn_worker or a.fnexec_lib or a.card_budget_gib or a.native_guard or a.native_worker_cls or a.native_log_dir or a.native_env or a.spec_tokens) and not m.get('native'):
