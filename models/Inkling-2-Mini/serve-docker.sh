@@ -8,8 +8,8 @@ for arg in "$@"; do
   if [[ $arg == --w3 ]]; then w3=1; else args+=("$arg"); fi
 done
 if [[ -n "${PAITON_W3X:-}" ]]; then w3=1; fi
-if [[ $w3 == 1 ]]; then default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-w3-rdna4-v1.4.0@sha256:0f585250c4d09e8772a4132c5f8cfbcffb4fbfbfeb2fc443f64c72b83a119451
-else default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-rdna4-v1.4.0@sha256:4ee88248638b29db39bd3c6b6d32f23c7e79d2d1c46efd4e2546a38a5de92e9c; fi
+if [[ $w3 == 1 ]]; then default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-w3-rdna4-v1.4.1@sha256:508d1d7b05f577d3b6601cfa25ba6a28d86067c7148f07456784b3bb23ae2616
+else default_image=ghcr.io/eliovp/paiton-vllm-plugin:inkling-2-mini-rdna4-v1.4.1@sha256:4d80e8f15e7f267d4bcfba1bd7c4b0d6ac91f7d92e9292f926bfe1efefc07472; fi
 image="${PAITON_IMAGE:-$default_image}"
 cache="${PAITON_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/paiton-inkling-2-mini}"
 port="${PAITON_PORT:-8042}"

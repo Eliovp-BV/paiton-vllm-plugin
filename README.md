@@ -73,10 +73,12 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 2 December, Inkling 2 Mini v1.4.0 (on 16 GB cards the first token after a 32K-token prompt comes
+**Latest release:** 3 December, Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the default
+drafter on). It follows v1.4.0 of 2 December (on 16 GB cards the first token after a 32K-token prompt comes
 after 13 s instead of 24; the prompt cache in system memory works with the drafter; large images are scaled down
 instead of refused).
-[Inkling 2 Mini release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.0) ·
+[v1.4.1 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.1) ·
+[v1.4.0 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.0) ·
 [earlier announcements](HISTORY.md).
 
 <a id="run-with-a-managed-container"></a><a id="managed-containers"></a><a id="launch-commands"></a>

@@ -29,9 +29,9 @@ Which one to start:
 The speeds are the ranges over LocalMaxxing's one-request matrix (its prose prompt; generation with no context up to
 128K tokens of it, prompt speed for 8K- to 128K-token prompts);
 the tables are in [Fast mode](#fast-mode) and [Super fast](#super-fast-3-bit-image). Super fast was measured on
-v1.2.0; its v1.3.0 and v1.4.0 images give the same greedy tokens. Default and fast run on the image
-`inkling-2-mini-rdna4-v1.4.0` and use the publisher's weights unchanged. Super fast is a second image,
-`inkling-2-mini-w3-rdna4-v1.4.0`, with 3-bit copies of the expert weights that we made from the publisher's
+v1.2.0; its v1.3.0, v1.4.0 and v1.4.1 images give the same greedy tokens. Default and fast run on the image
+`inkling-2-mini-rdna4-v1.4.1` and use the publisher's weights unchanged. Super fast is a second image,
+`inkling-2-mini-w3-rdna4-v1.4.1`, with 3-bit copies of the expert weights that we made from the publisher's
 checkpoint, 8-bit attention projections and a relaxed draft check; [Super fast](#super-fast-3-bit-image) says what
 each of these costs.
 
@@ -47,6 +47,10 @@ it reads prompts in steps of 1,280 tokens, and the first token after a 32K-token
 24.2 s. The prompt cache in system memory now restores prompts with the default drafter on, a large image is scaled
 down instead of refused, and each turn of a 1.24M-token conversation spends about 2.5 s less in the API process before the
 first reply token ([What it runs](#what-it-runs)).
+
+v1.4.1 fixes the SSD prompt cache (`--extend-cache disk`): it now restores prompts with the default drafter on, on
+32 GB and 16 GB cards ([Prompt cache in RAM or on an SSD](#prompt-cache-in-ram-or-on-an-ssd-opt-in)). The native
+libraries are the same files as in v1.4.0 and the default tokens are unchanged.
 
 The default image also runs on 16 GB RDNA4 cards (Radeon RX 9070 XT and RX 9070), with part of the experts in
 system memory, one request at a time and 65,536 tokens per request; see [16 GB cards](#16-gb-cards).
@@ -305,7 +309,7 @@ at 16K.
 
 ## Super fast (3-bit image)
 
-Super fast is a second image, `inkling-2-mini-w3-rdna4-v1.4.0`, and `--w3` (or `PAITON_W3=1`) starts it. At the first
+Super fast is a second image, `inkling-2-mini-w3-rdna4-v1.4.1`, and `--w3` (or `PAITON_W3=1`) starts it. At the first
 start it downloads its 3-bit expert files (9.6 GB) into the cache:
 
 ```bash
@@ -408,8 +412,9 @@ on, 1 December 2026 (the v1.4.0 launcher and cache code on the v1.3.0 image; the
 | Free VRAM at the peak, GiB | 0.90 | 0.92 |
 
 The replies were the same tokens in both versions, and the top-20 logprobs of 26 greedy replies to 1K- to 32K-token
-prompts were equal at every position. A start with the disk prompt cache (`--extend-cache disk`) keeps v1.3.0's
-512-token steps: there the first token after the 32K prompt comes after 25.5 s, as in v1.3.0 (see
+prompts were equal at every position. From v1.4.1 on a start with the disk prompt cache (`--extend-cache disk`)
+uses the same 1,280-token steps: mirrored against v1.4.0, whose disk start kept v1.3.0's 512-token steps, the first
+token after the 32K prompt comes after 13.7 s instead of 25.8 s (see
 [Prompt cache in RAM or on an SSD](#prompt-cache-in-ram-or-on-an-ssd-opt-in)).
 
 The table below is from v1.3.0 (512-token steps), measured on an R9700 held to 16 GB (a second process holds the rest
@@ -587,13 +592,16 @@ With the default drafter:
   the position where the cache keeps the state of the model's short convolution: with a drafter the card keeps it
   one block later, and the tier looked for it at the end of the prompt, where nothing was stored. On the 16 GB plan
   v1.3.0's tier restored.
-- On a 32 GB card the SSD tier (`--extend-cache disk`) does not restore with the default drafter yet, in v1.4.0 as
-  in v1.3.0.
-  Replies stay correct; the prompt is read again in full. The tier moves 1,024 tokens at a time and the state of the
-  short convolution is kept every 64 tokens, so the restore points do not line up. With `--no-drafter` the SSD tier
-  restores. A fix is planned for v1.4.1.
-- On a 16 GB card a start with the SSD tier uses v1.3.0's 512-token prompt steps and cache layout, so its restores
-  work as in v1.3.0 (31,744 of 31,755 tokens after a restart) and its prompts are read at v1.3.0's speed.
+- The SSD tier (`--extend-cache disk`) restores prompts from v1.4.1 on. In v1.3.0 and v1.4.0 it did not on 32 GB
+  cards with the drafter on: replies were correct, but the prompt was read again in full. There were two causes.
+  The tier moves 1,024 tokens at a time, and the state of the short convolution was not kept at the tier's
+  1,024-token boundary. And when a stored piece had empty blocks, vLLM's store wrote the other blocks to the wrong
+  places in it, so a restore read the wrong state. v1.4.1 keeps the state at that boundary and stores every block in
+  its own place.
+- On a 16 GB card a start with the SSD tier now uses the same plan as a start without it (1,280-token prompt steps);
+  v1.4.0 kept v1.3.0's 512-token steps there. It restores 31,744 of 31,755 tokens after a restart, as before.
+- v1.4.1 keeps its SSD files in a new folder under `kv-disk` and does not read the files v1.4.0 wrote. The launcher
+  removes the old folder when the tier needs the room, or delete it yourself.
 
 v1.4.0 on a 32 GB card, 32 GiB RAM tier, default drafter, greedy (one run, 2 December 2026):
 
@@ -605,6 +613,19 @@ v1.4.0 on a 32 GB card, 32 GiB RAM tier, default drafter, greedy (one run, 2 Dec
 
 Every RAM hit gave the same text as the cold read, also after 318K tokens of other prompts pushed the first ones off
 the card.
+
+v1.4.1 on a 32 GB card, SSD tier, default drafter, greedy (one run on the release image, 3 December 2026; the SSD
+column is a fresh server after a restart):
+
+| Prompt | Cold read | Hit on the card | From the SSD after a restart |
+| --- | ---: | ---: | ---: |
+| 32K tokens (31,744 of 31,755 reused from the SSD) | 5.4 s | 0.16 s | 0.33 s |
+| 146K tokens (145,408 of 146,186 reused from the SSD) | 34.0 s | 0.42 s | 1.27 s |
+
+The 146K restore gave the same text as the cold read. The 32K restore gave the text of a 31,744-token hit, which
+differs from the cold read near the end of the reply (see the note on 1,024-token pieces below). The 3-bit image
+restores the same token counts, and there all three texts equal the cold read. On the 16 GB plan the restore after
+a restart reuses 31,744 of 31,755 tokens with the same text as the cold read.
 
 First token on the build of 25 November (greedy, one request at a time; source code as the prompt; bf16 cache and
 the model's own draft head, a cache layout whose SSD tier restored):
@@ -689,13 +710,9 @@ detail. v1.3.0 refused these images with HTTP 400. Images that fit are passed on
   4,000 tokens before the answer. Use the model's default sampling and give long answers a `max_tokens` above 4,000.
 - On a 16 GB card the server runs one request at a time with 65,536 tokens per request, image input is off by
   default, and long prompts are slower than on a 32 GB card: the first token after a 32,783-token prompt comes after
-  13.2 s (24.2 s in v1.3.0, and with the disk prompt cache), against 8.1 s with every expert on the card at v1.3.0's
+  13.2 s (24.2 s in v1.3.0), against 8.1 s with every expert on the card at v1.3.0's
   settings. `--fast`, `--fp8-prefill` and the 3-bit image need a 32 GB card. We ran the 16 GB path only on an R9700
   held to 16 GB, not on a 16 GB card itself.
-- The SSD prompt cache (`--extend-cache disk`) does not restore prompts on a 32 GB card while the default drafter is
-  on; the prompt is read again in full and the reply is correct. `--no-drafter` restores. On a 16 GB card it restores
-  as in v1.3.0. A fix is planned for v1.4.1; see
-  [Prompt cache in RAM or on an SSD](#prompt-cache-in-ram-or-on-an-ssd-opt-in).
 - The server runs at most four requests at once (`--max-num-seqs 4`, one on a 16 GB card); more wait in vLLM's
   queue. Our 8-user grids (1K- to 32K-token prompts) pass that way.
 - Super fast changes the output (3-bit experts, 8-bit attention projections, the relaxed draft check). Use the

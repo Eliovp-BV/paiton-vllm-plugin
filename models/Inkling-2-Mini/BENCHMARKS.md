@@ -7,8 +7,8 @@ revision `7a67ae2314b44ef05c87fd1d4d311c58aaeb18f6`, with the launcher's default
 4-bit cache (`--kv-cache kv4`) and speculative decoding with the default drafter (its checkpoint and revision are in
 [NOTICE.md](NOTICE.md)). The [16 GB section](#16-gb-cards-an-r9700-held-to-16-gb) and the
 [v1.3.0 section](#v130-against-v120-on-a-32-gb-card) were measured on 28 and 29 November with the v1.3.0 image
-`inkling-2-mini-rdna4-v1.3.0`, and the [v1.4.0 section](#v140-against-v130) on 1 and 2 December with the v1.4.0
-release candidate; the other tables are from v1.2.0 and the earlier builds they name.
+`inkling-2-mini-rdna4-v1.3.0`, the [v1.4.0 section](#v140-against-v130) on 1 and 2 December with the v1.4.0
+release candidate, and its v1.4.1 rows on 2 and 3 December; the other tables are from v1.2.0 and the earlier builds they name.
 
 vLLM has no path for this model on the R9700, so there is no stock number to compare with. Every comparison here is
 with Paiton's own first complete build of 24 November ("first build" below): the same weights and arithmetic on
@@ -497,6 +497,23 @@ v1.4.0 launcher and cache code on the v1.3.0 image):
 A 16 GB start with `--extend-cache disk` keeps v1.3.0's plan; mirrored against v1.3.0 on 2 December it gave
 111.5 / 111.7 / 111.7 / 109.3 tok/s greedy, 101.6 / 101.0 / 101.8 / 101.6 at default sampling and 25.5 s to the first
 token after the 32K prompt in all four runs.
+
+v1.4.1 changes that start: with `--extend-cache disk` the 16 GB plan is the same as without it. Mirrored with fresh
+servers (v1.4.0, v1.4.1, v1.4.1, v1.4.0) on the R9700 held to 15.9 GiB, one request, 2 December 2026 (the v1.4.1
+launcher and cache code on the v1.4.0 image; the release image has the same three files):
+
+| `--extend-cache disk` on the 16 GB plan | v1.4.0 | v1.4.1 |
+| --- | ---: | ---: |
+| Prompt step, tokens | 512 | 1,280 |
+| Generation, greedy, tok/s | 111.8 and 111.8 | 111.9 and 111.9 |
+| Generation, default sampling, tok/s | 101.9 and 101.9 | 102.0 and 102.0 |
+| First token after a 32,783-token prompt | 25.76 s and 25.75 s | 13.71 s and 13.70 s |
+| Restore after a restart, tokens reused of 31,755 | 31,744 | 31,744 |
+| Free VRAM at the peak, GiB | 0.91 | 0.89 |
+
+v1.4.1 runs the same native libraries as v1.4.0 and v1.3.0, byte for byte; its three changed files are Python. On a
+32 GB card its default tokens equal v1.4.0's (21 prompts greedy at one and four requests, and at 1K and 32K tokens,
+on both images).
 
 `--int8-attention` on top of `--fast --fp8-prefill`, 32 GB card, mirrored (without, with, with, without), fresh
 servers, 2 December 2026, default drafter:
