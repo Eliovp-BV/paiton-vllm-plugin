@@ -3,7 +3,7 @@
 Start with the [quickstart](README.md#pick-how-to-run-it) to pick the weights and mode and launch the current image.
 This page holds detailed measurements and advanced setup. Earlier releases are in the [history](HISTORY.md).
 
-- [Release notes of the current image](#release-notes-30-november-2026); earlier ones are in the [history](HISTORY.md#earlier-release-notes)
+- [Release notes of the current image](#release-notes-2-december-2026); earlier ones are in the [history](HISTORY.md#earlier-release-notes)
 - [Existing Hugging Face cache](#already-in-the-hugging-face-cache)
 - [GPU and memory controls](#gpu-context-and-memory-controls)
 - [Long context and prefix caching](#long-context-200k-and-220k)
@@ -23,9 +23,154 @@ is set and MXFP4 otherwise. The quickstart's `run-mxfp4.sh` and `run-3bit.sh`
 select the weight mode explicitly. Since image r6 the launcher serves the 3-bit weights only: MXFP4 runs on image r5
 with the launcher of the r5 tag ([how](README.md#mxfp4-on-r5)).
 
-<a id="release-notes-30-november-2026"></a>
+<a id="release-notes-2-december-2026"></a>
 
-### Release notes: 30 November 2026 (image r7, current)
+### Release notes: 2 December 2026 (image r8, current)
+
+The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8` (`{{R8_DIGEST}}`) is r7 plus four layers: two Python files
+for the API server, the kernels and adapter for new 3-bit weights, a compile-cache seed with their graphs, and an
+updated adapter file. Base
+image, vLLM and launch settings are r7's: for every documented mode the launcher builds the same Docker command for r8
+as for r7, apart from the image. New 3-bit weights, in
+a format with one bit shared by 8 weights, come closer to the 16-bit model and read prompts 2.5 to 3.0 % faster. The
+API server keeps the token ids of recent long prompts, so in an agent conversation at about 200K tokens a follow-up
+turn gets its first token after 0.79 s instead of 1.20 s. The new weights are in a new Hugging Face repository,
+[EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4). The
+7 November weights still run on r8.
+
+New 3-bit weights:
+
+- New 3-bit format, W3SB, for the projections that take rotated inputs (MLP gate/up, attention q/k/v, Gated DeltaNet
+  `in_proj`). Each weight is h · (2q + b): q is a 3-bit value from −4 to 3, b is one bit shared by 8 neighbouring
+  weights, and h is one BF16 step per output row. That is 3.125 bits per weight, the same as before, and the download
+  stays at 9.56 GB. MLP down, attention o_proj and Gated DeltaNet out_proj keep INT3 with one BF16 scale per 128
+  inputs.
+- The weights come from a GPTQ run for the new format, followed by the three scale distillations of the earlier
+  updates, on their data. The agent trajectories now leave out the one that quotes GPL-2.0 code.
+- New kernels: a decode GEMV for the new format, and a prefill GEMM that adds the products of 3-bit codes and 4-bit
+  activations in integers and applies the scales once per 128-element group. The image has a compile-cache seed with
+  their graphs, so the first start on an empty cache takes 90 to 96 s (r7: 93 to 102 s).
+- The 7 November weights run on r8 with the same kernels as on r7. With them, r8 gives r7's greedy answers
+  for the 32 release prompts and the 16 agent prompts.
+
+Faster API server for long prompts:
+
+- Prompt token ids are cached. vLLM tokenizes the whole prompt for every request, and chat and agent clients send the
+  whole conversation again each turn; at 311K tokens of text that took 0.55 to 0.67 s per request. The API server now
+  keeps the token ids of its last four long prompts. When a new prompt starts with more than half of a stored one, the
+  server reuses the stored ids up to the last special token both prompts share (for example `<|im_start|>`) and
+  tokenizes only the rest: 7 to 10 ms at 311K tokens. A cut at a special token gives the same ids as a full encode.
+  Prompts under 64K characters, and requests that need offsets or truncation, take vLLM's own path. The cache holds
+  about 8 MB per stored prompt at 200K tokens.
+- The detokenizer starts from a short end of the prompt. vLLM started each request's detokenizer by decoding the
+  whole prompt, so the first output token waited for that decode. r8 starts it from the last few prompt tokens, the
+  rule upstream vLLM adopted in pull request 67153 (after the vLLM version in this image). Clients that send token
+  ids get this part too.
+- Both parts are on by default. `PAITON_TOKCACHE=0` in front of the launch command turns them off; the launcher
+  passes it on to the container. `PAITON_TOKCACHE=check` also encodes every long prompt in full, compares the ids and
+  logs the result in the server's `[paiton.tokcache]` lines; it is slower and meant for checking.
+
+Existing installs: run `git pull`, then download the new 3-bit weights (9.56 GB) from
+[EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4)
+(revision `f02c4a0d59703039a7208ea542120b12c50188f1`) as in the guide, and run `sha256sum -c SHA256SUMS`. The image is r7 plus four layers,
+about 320 MB unpacked: two Python files for the API server, the kernels and adapter for the new weights, the
+compile-cache seed, and an updated adapter file. With r7 on the machine, Docker downloads only those. The new weights need r8: with `--image` set
+to r7 or older, the launcher stops and says so. The 7 November weights (repository
+[EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4),
+revision `aee42dfdb78e851462743120a575bf2d6f7b9882`) run on r8 and on the older images. The SSD tier keeps one folder
+per image under `$PAITON_CACHE_DIR/kv-disk`, so r8 starts with an empty SSD cache; the r7 folder stays until you
+delete it.
+
+Accuracy of the new weights against the 7 November weights:
+
+| Measured | 7 November weights | New weights |
+| --- | ---: | ---: |
+| KL divergence to bf16, decode / prefill (115 held-out texts, emulated) | 0.0677 / 0.0821 | 0.0617 / 0.0773 (−8.8 / −5.8 %) |
+| Top-1 agreement with bf16, decode / prefill | 89.56 / 88.41 % | 90.17 / 88.77 % |
+| GSM8K / HumanEval / MMLU-Pro, served | 95.7 / 94.5 / 79.8 % | 95.8 / 94.5 / 80.0 % |
+| Five 131K-token documents, served, `--mode long-kv4`, NLL per position bucket | | better in 8-32K and 64K+, equal in the other three |
+| SWE-bench Verified, 80 held-out tasks, solved (same image) | 47 | 46 and 49 (two runs) |
+
+The task scores and the 131K check were measured with the launch settings of image r6 (BF16 output head), the same
+for both columns; no task score changed significantly (every p ≥ 0.85). SWE-bench ran with the same tasks, agent
+settings (mini-swe-agent, 250-step limit, temperature 0.7) and image for both columns. Paired per task, the new weights
+solve as many as the 7 November weights (p 1.00 and 0.80), and their two runs differ from each other by 3 tasks.
+
+Speed. Every run below used R9700 cards at 300 W and a fresh server, in mirrored order (old, new, new, old). Each
+number is the mean of the two runs per image; the gap is the largest difference between the two runs of one image.
+Per draft step means the server's decode time divided by its draft steps.
+
+The token-id cache, measured with the 7 November weights on both images (r8 without the new kernels against r7, two
+cards):
+
+| r8 against r7 | Change | Gap |
+| --- | ---: | ---: |
+| `--mode long-kv4`, agent conversation at about 200K tokens, first token of a follow-up turn (mean of 24 turns) | 34.1 % faster (0.79 against 1.20 s) | 2.3 % |
+| The same conversation, all 25 turns end to end | 7.7 % faster (105.3 against 114.1 s) | 0.5 % |
+| Chat request at 199,679 tokens on a cache hit, 1 output token | 49.9 % faster (0.43 against 0.86 s) | 10.8 % |
+| The same request sent as token ids | 14.3 % faster | 5.7 % |
+| Two conversations of about 100K tokens taking turns, first token of a follow-up turn | 25.1 % faster | 2.5 % |
+| `--mode long-512k`, chat at about 311K tokens, first token of a follow-up turn (one card) | 38.9 % faster (1.15 against 1.89 s) | 4.2 % |
+| `--mode long-512k`, 300K / 500K-token prompt asked again, first token | 6.3 / 7.4 % faster | 2.0 % |
+
+The new weights and kernels, measured on r7 with the same kernel layer (new weights against the 7 November weights,
+one card):
+
+| New weights against the 7 November weights | Change |
+| --- | ---: |
+| Prompt reading, 2K / 8K / 32K / 56K tokens | 2.5 / 3.0 / 2.5 / 2.5 % faster |
+| `--mode long-512k`, reading a new 300K / 500K prompt | 1.5 / 1.1 % faster |
+| One request, decode per draft step and tokens per second | the same (0.0 % and +0.3 %) |
+| Four and eight requests, decode per draft step when both draft the same number of tokens | the same within 0.5 % |
+| Four requests, one prompt per batch, 512 tokens each, tokens per second | 11.7 % more |
+| Eight requests, one prompt per batch, 512 tokens each, tokens per second | 2.2 % fewer |
+| `--mode long-kv4`, agent conversation at about 200K tokens, decode per draft step | 0.4 % slower |
+
+Both together on the release image, r8 with the new weights against r8 with the 7 November weights, one card, mirrored
+order. The 7 November arm ran on r8 without the new kernel layer; with those weights, r8 gives the same tokens either
+way.
+
+| r8, new weights against the 7 November weights | Change | Gap |
+| --- | ---: | ---: |
+| `--mode long-kv4`, agent conversation at about 200K tokens, first token of a follow-up turn, mean / median of 24 turns | 1.0 % slower / 2.4 % faster (0.792 / 0.618 against 0.784 / 0.632 s) | 0.5 % |
+| The same conversation, all 25 turns end to end | 3.1 % faster (101.8 against 105.1 s) | 0.1 % |
+| The same conversation, server decode per draft step | 0.4 % slower | 0.0 % |
+| Chat request at 199,679 tokens on a cache hit, 1 output token | 0.6 % faster | 0.5 % |
+| Prompt reading, 2K / 8K / 32K / 56K tokens | 2.7 / 3.0 / 2.8 / 2.8 % faster | 0.6 % |
+| One request, 32 prompts greedy: decode per draft step / tokens per second | 0.4 % slower / 0.2 % fewer | 0.1 % |
+| RAM tier, 120,001-token prompt asked again after eviction, first token (mean of 16) | 3.0 % slower (0.312 against 0.303 s) | 3.2 % |
+| RAM tier, first read of a 120,001-token prompt | 1.7 % faster | 0.2 % |
+| Start until ready, warm compile cache, `--mode long-kv4` | the same (101.2 s) | 1.0 % |
+
+The RAM tier change is smaller than the gap between the two runs of one image. On r7 the same comparison measured
+22 ms; a kernel profile found the same time per call for every kernel, so we see no clear change there.
+
+With several requests, tokens per second depend on how many drafted tokens the weights accept. The DFlash2 drafter
+drafts longer when it is accepted more, so a step takes longer and carries more tokens. The new weights accept more
+on some prompts and fewer on others, which gives the +11.7 % and −2.2 % above. The SSD tier, `--vision` and start
+until ready are within ±2 % of r7. One request at a time, the 16 agent prompts and draft acceptance with the
+7 November weights are r7's; the API server uses the same memory as on r7. In the 200K agent conversation, the
+server's decode time per draft step is 0.2 % higher with the token-id cache: the GPU idles less between turns, and
+with a 0.4 s pause before each turn it is the same as on r7. Timed at the client as total time minus first-token
+time, r8 looks 10 % slower at 200K, because on r7 the first token arrives late and the next tokens follow in a burst.
+
+Same answers: each image gave the same tokens in both of its runs, for every request set. With the 7 November
+weights, r8 gives r7's greedy tokens for the 32 release prompts, the 16 agent prompts, the 32 vision prompts, the
+long-kv4 agent replays, the cache-hit against cold-read probes, every RAM tier, SSD tier and 512K request and the
+512K chat turns. With `PAITON_TOKCACHE=check`, 111 requests gave the same ids from the cache as from a full encode.
+With the new weights, the release image gives the same greedy tokens as the new kernels on r7 for the 32 release
+prompts, the 16 agent prompts, the 32 `--vision` prompts and the image and chat probes, and the same 25 replies in
+both runs of the 200K conversation. With four requests in flight and free admission order the answers can differ
+from run to run, on r7 as well.
+
+Known issues: every server prints `[paiton] install_attn_config_hook failed: AttributeError(...)`
+at start, as r7 does; it is harmless.
+
+Limits: one card type (R9700). Needles, long coding sessions and vision accuracy were not re-run with the new weights,
+and their greedy outputs differ from the 7 November weights. The token-id cache needs text prompts that grow from
+turn to turn, as in chat and agent use; a client that sends token ids gets only the detokenizer part.
+
+### Release notes: 30 November 2026 (image r7)
 
 The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7` (`sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b`) is r6 plus one
 layer of 0.5 MB with two kernel changes. Base image, vLLM, weights and launch settings are r6's: for every documented
@@ -296,7 +441,7 @@ The optional 3-bit weights:
 
 ```bash
 python3 -c 'import os; from huggingface_hub import snapshot_download as get
-get("EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4", revision="aee42dfdb78e851462743120a575bf2d6f7b9882", local_dir=os.environ["PAITON_W3ROT_DIR"])'
+get("EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4", revision="f02c4a0d59703039a7208ea542120b12c50188f1", local_dir=os.environ["PAITON_W3ROT_DIR"])'
 ```
 
 ### Already in the Hugging Face cache
@@ -794,7 +939,8 @@ Video input is not tested. An explicit
 
 The image can serve our own rotated 3-bit weights for the decoder projections in
 place of MXFP4:
-[EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4).
+[EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4) (the 2 December weights; the 7 November weights are in
+[EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4)).
 They are an add-on to the same pinned target and DFlash2 drafter, not a
 standalone checkpoint. [Download them](README.md#optional-3-bit-w3a4-weights), keep
 `PAITON_W3ROT_DIR` set, and start the launcher as usual.
@@ -848,7 +994,7 @@ The `desktop` profile also uses them when `PAITON_W3ROT_DIR` is set; that
 combination has not been measured. Transformers, stock vLLM and llama.cpp cannot
 load them.
 The weights are Apache-2.0; the
-[model card](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4)
+[model card](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4)
 lists the calibration data and its attributions.
 
 ## More context capacity: 4-bit KV cache

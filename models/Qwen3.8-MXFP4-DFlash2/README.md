@@ -22,28 +22,44 @@ bash models/Qwen3.8-MXFP4-DFlash2/run-3bit.sh --mode long-kv4
 [What you get](#what-you-get) · [Set up](#set-up) · [Ways to run](#ways-to-run) · [Options](#advanced-options) ·
 [Benchmarks](#current-benchmark-results) · [Earlier releases](#run-an-earlier-release)
 
-**Current release: 30 November.** Image r7 with the 7 November 3-bit weights (revision
-`aee42dfdb78e851462743120a575bf2d6f7b9882`, unchanged, nothing new to download). r7 is r6 with two kernel changes:
-with four requests at once it decodes 1.1 % faster per draft step than r6, with eight requests 2.0 % faster, and in
-`--mode long-kv4` an agent conversation at about 200K tokens decodes 1.6 % faster. One request at a time runs as fast
-as on r6, and the greedy answers are r6's ([release notes](REFERENCE.md#release-notes-30-november-2026)). The
+**Current release: 2 December.** Image r8 with new 3-bit weights from a new repository,
+[EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4) (9.56 GB). r8 is r7 with two changes. The new weights store the
+projections that take rotated inputs in a 3-bit format with one bit shared by 8 neighbouring weights (W3SB). Against
+the 7 November weights they come closer to the 16-bit model: KL divergence on held-out text falls by 8.8 % at decode
+and 5.8 % at prefill, GSM8K, HumanEval and MMLU-Pro do not change, and prompts are read 2.5 to 3.0 % faster. The API
+server now keeps the token ids of recent long prompts and tokenizes only the new part of a follow-up turn: in
+`--mode long-kv4` the first token of a follow-up turn in an agent conversation at about 200K tokens comes after 0.79 s
+instead of 1.20 s, and the whole 25-turn conversation takes 7.7 % less time. A decode step takes r7's time when both
+draft the same number of tokens; with several requests, tokens per second follow how many drafted tokens the weights
+accept, which varies by prompt ([release notes](REFERENCE.md#release-notes-2-december-2026)). The new weights need r8;
+the 7 November weights ([EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4), revision
+`aee42dfdb78e851462743120a575bf2d6f7b9882`) still run on r8 and r7. The 30 November image r7 decodes 1.1 % (four requests) to 2.0 %
+(eight requests) faster per draft step than r6 ([r7 release notes](REFERENCE.md#release-notes-30-november-2026)). The
 24 November image r6 moved the 27B to ROCm 10.2.0, vLLM 0.32.0, PyTorch 2.14.0 and Python 3.14 (r5: ROCm 10.0,
 vLLM 0.29, Python 3.12). On r6 an agent conversation at about 200K tokens of context in `--mode long-kv4` decodes 12.2
 to 12.8 % faster per draft step than on r5, and a 120K-token prompt asked again from the RAM tier gets its first token
-after 0.33 to 0.34 s instead of 1.10 to 1.12 s ([r6 release notes](REFERENCE.md#release-notes-24-november-2026)). r7
-and r6 serve the 3-bit weights only; the MXFP4 rows run on image r5 ([how](#mxfp4-on-r5)). The 18 November image r3 made prompt reading faster: a
+after 0.33 to 0.34 s instead of 1.10 to 1.12 s ([r6 release notes](REFERENCE.md#release-notes-24-november-2026)).
+r8, r7 and r6 serve the 3-bit weights only; the MXFP4 rows run on image r5 ([how](#mxfp4-on-r5)). The 18 November image r3 made prompt reading faster: a
 112 to 523-token prompt gets its first token 4 to 17 % sooner, and `--mode long-kv4` reads a new 228K-token prompt in
 99 s instead of 103 s. One request decodes about 1 % faster than on r2, with the same greedy output, token for token
-([measured](HISTORY.md#image-r3)). If your 3-bit download is older than 7 November, run
+([measured](HISTORY.md#image-r3)). If your 3-bit download is older than 2 December, run
 `git pull`, then the 3-bit [download](#optional-the-3-bit-weights) again and `sha256sum -c SHA256SUMS`.
 
-| 3-bit weights on one R9700 | 16-bit model (datacenter GPU) | 3-bit, this release |
-| --- | ---: | ---: |
-| GSM8K (1,319) | 95.5 | 95.8 |
-| HumanEval (164) | 95.7 | 97.0 |
-| MMLU-Pro (1,400) | 81.5 | 79.5 |
-| SWE-bench Verified, tasks solved of 500 | 390 | 323 |
-| SWE-bench Verified, tasks where the agent looped | 12 | 67 |
+| 3-bit weights on one R9700 | 16-bit model (datacenter GPU) | 3-bit, 7 November weights | 3-bit, 2 December weights |
+| --- | ---: | ---: | ---: |
+| GSM8K (1,319) | 95.5 | 95.8 | 95.8 |
+| HumanEval (164) | 95.7 | 97.0 | 94.5 |
+| MMLU-Pro (1,400) | 81.5 | 79.5 | 80.0 |
+| SWE-bench Verified, tasks solved of 500 | 390 | 323 | not run |
+| SWE-bench Verified, tasks where the agent looped | 12 | 67 | not run |
+| SWE-bench Verified, 80 held-out tasks solved | 58 | 49 (47 on image r8) | 46 and 49 (two runs) |
+
+The 80-task row runs at temperature 0.7. The 7 November weights solved 49 on the 5 October image; on the r8 kernels,
+with the same tasks and settings, they solved 47 and the 2 December weights 46 and 49. Paired per task that is no change
+(p 0.80 and 1.00). The task
+scores of the 2 December column were measured on 1 December with the launch settings of image r6 (BF16 output head); in the same run
+the 7 November weights scored 95.7, 94.5 and 79.8, so none of the task scores changed (paired per question, every
+p ≥ 0.85). HumanEval moves between 92 and 97 from run to run.
 
 Task scores: 65K mode, thinking on, the same questions and seeds for both columns. GSM8K and HumanEval are within noise
 of the 16-bit model (HumanEval moves between 92 and 97 from run to run); MMLU-Pro is 2.0 points lower (p 0.02).
@@ -134,11 +150,11 @@ git clone --depth 1 https://github.com/Eliovp-BV/paiton-vllm-plugin.git
 cd paiton-vllm-plugin
 ```
 
-Already cloned it? Run `git pull` in your checkout. The launcher pins the **30 November r7** image,
-`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261130-r7@sha256:ed4d41a714f57b9ce9144b5700c4a5f010d7fd312e524950409579b456e63a6b`, and Docker pulls it on the first
-start ([what changed](REFERENCE.md#release-notes-30-november-2026)). r7 is r6 plus one layer of 0.5 MB: with r6 on the
-machine, Docker downloads only that layer. From r5 or older, Docker downloads most of the image again. r6 still runs
-with this launcher and `--image`. Earlier releases run with the launcher of the r5 tag:
+Already cloned it? Run `git pull` in your checkout. The launcher pins the **2 December r8** image,
+`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8@{{R8_DIGEST}}`, and Docker pulls it on the first
+start ([what changed](REFERENCE.md#release-notes-2-december-2026)). r8 is r7 plus four layers (about 320 MB
+unpacked): with r7 on the machine, Docker downloads only those. From r5 or older, Docker downloads most of the image again. r7 and
+r6 still run with this launcher and `--image`, with the 7 November weights. Earlier releases run with the launcher of the r5 tag:
 [run an earlier release](HISTORY.md#run-an-earlier-release).
 
 <a id="mxfp4-on-r5"></a>
@@ -193,18 +209,23 @@ tokenizer too. For linked Hugging Face cache snapshots, use the
 
 ### Optional: the 3-bit weights
 
-For the `run-3bit.sh` rows, also download these **9.55 GB**. They replace part of the target's weights, so the
+For the `run-3bit.sh` rows, also download these **9.56 GB**. They replace part of the target's weights, so the
 target and drafter above stay required. `run-3bit.sh` finds them through `PAITON_W3ROT_DIR`; set it again in a new
 terminal too.
 
 ```bash
-export PAITON_W3ROT_DIR="$PWD/model-cache/qwen38-w3rot-int3"
+export PAITON_W3ROT_DIR="$PWD/model-cache/qwen38-w3rot-sb"
 mkdir -p "$PAITON_W3ROT_DIR"
-hf download EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4 \
-  --revision aee42dfdb78e851462743120a575bf2d6f7b9882 \
+hf download EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4 \
+  --revision f02c4a0d59703039a7208ea542120b12c50188f1 \
   --local-dir "$PAITON_W3ROT_DIR"
 (cd "$PAITON_W3ROT_DIR" && sha256sum -c SHA256SUMS)
 ```
+
+These are the 2 December weights (W3SB format), in a folder of their own. They need image r8: with `--image` set
+to r7 or older, the launcher stops and says so. The 7 November weights
+([EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4), revision `aee42dfdb78e851462743120a575bf2d6f7b9882`) run on r8 and on
+the older images; keep them in their own folder and point `PAITON_W3ROT_DIR` at the one you want.
 
 Without `hf`: [download without `hf`](REFERENCE.md#download-without-the-hf-command).
 
@@ -387,6 +408,14 @@ Every row already sets its context, cache and request limits. Add these only to 
 contradict the chosen `--mode`. `--help` lists every option and `--dry-run` prints the Docker command without
 starting it.
 
+From image r8 on, the API server keeps the token ids of recent long prompts and tokenizes only the new part of a
+follow-up turn ([release notes](REFERENCE.md#release-notes-2-december-2026)). It is on by default. To turn it off, set
+`PAITON_TOKCACHE=0` in front of the command:
+
+```bash
+PAITON_TOKCACHE=0 bash models/Qwen3.8-MXFP4-DFlash2/run-3bit.sh --mode long-kv4
+```
+
 | Option | What it changes |
 | --- | --- |
 | `--context TOKENS` | A smaller context than the row's (input plus output). Only MXFP4 `--mode long` goes higher: up to 220,000, the largest tested. |
@@ -555,4 +584,4 @@ with eight image requests at once and repeated cold 4K images; the first token o
   the same pinned target revision). [Native setup](REFERENCE.md#native-serving).
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) ·
-[3-bit weight license and calibration](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4)
+[3-bit weight license and calibration](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4)

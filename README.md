@@ -156,7 +156,7 @@ Free disk space for the first start (image sizes as Docker stores them, unpacked
 | Model | Disk |
 | --- | --- |
 | MiniCPM5-2B | 60 GB, the container runtime included |
-| Qwen3.8 27B | about 103 GB with the 3-bit weights: the r7 image (67.3 GB), the target (23.4 GB), the draft model (2.1 GB) and the 3-bit weights (9.6 GB) |
+| Qwen3.8 27B | about 103 GB with the 3-bit weights: the r8 image (67.7 GB), the target (23.4 GB), the draft model (2.1 GB) and the 3-bit weights (9.6 GB) |
 | Qwen3.8 Flash Next | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus the image: 41 GB for the 3-bit torch modes, 56 GB for the 4-bit and the other native modes, 70 GB for the 3-bit `--fn-worker native` |
 | Inkling 2 Mini | 21.2 GB of weights and draft model and the image (a 23 GB download, 67 GB on disk); 9.6 GB more for the 3-bit image's expert files |
 
