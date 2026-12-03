@@ -3,6 +3,79 @@
 No custom engine was built: regular vLLM with the Paiton plugin and our own kernels. We keep tuning, we keep optimizing.
 Pages: [overview](README.md) · [3-bit](README-3bit.md) · [4-bit](README-4bit.md).
 
+## Release 20261203: prefix caching on the 3-bit at full decode speed
+`run-flashnext.sh --fn-worker native --prefix-caching` (`--mode 3bit-long-cache-mtp-native`: 262,144-token window,
+speculative decoding, RAM prefix tier) now decodes as fast with the RAM tier on as with it off. Until this release the
+tier switched off early token return and the weight prefetch, because its block copies run on a side stream next to
+them. We gated the three together and they now run together.
+
+BetterBench 0.6.0 standard profile at its default sampling (temperature 0.7, top-p 0.95, top-k 20), RAM tier on in both
+columns:
+
+| | previous release (7 Nov image) | this release | change |
+|---|---:|---:|---:|
+| Decode, 1 request (tok/s) | 215.4 | **252.6** | +17.2 % |
+| 4 requests (tok/s) | 470.2 | 498.2 | +5.9 % |
+| 8 requests (tok/s) | 614.4 | 651.9 | +6.1 % |
+| Time to first token, p50 | 84 to 85 ms | 81 to 82 ms | -3 ms |
+| Gap between stream updates, p50 | 13.4 ms | 11.4 ms | -2.0 ms |
+| Gap between stream updates, p99 | 13.9 ms | 12.0 ms | -1.9 ms |
+| Prefill, 64K prompt (tok/s) | 8,363 | 8,358 | -0.1 % |
+| Prefill, 128K prompt (tok/s) | 8,157 | 8,140 | -0.2 % |
+
+Both sides ran on 3 Dec 2026 on two R9700 at 300 W each, on fresh servers in the order previous release, new, new,
+previous release; each figure is the mean of two runs. A stream update carries about three tokens with speculative
+decoding, so the gap rows are per update, not per token.
+
+`--native-kv-tier off` is no longer faster: the same image with the tier off gave 252.4 tok/s for one request, 498.1
+for four and 652.9 for eight.
+
+### Hosts below about 120 GB keep speculative decoding
+The same command on a host with less than 60 GiB of free GTT (below about 120 GB of RAM at the default GTT limit) used to
+switch to `3bit-cache-native`: speculative decoding off, 98,304-token window, 101 tok/s. The launcher now keeps
+`3bit-long-cache-mtp-native` on such a host when at least 63 GiB of RAM is available. The host tables then live in ROCm's
+user-pointer memory instead of GTT memory, and the launcher prints the choice. Below 63 GiB nothing changes. This is a
+change of a default: to get the old behaviour, pass `--mode 3bit-cache-native`.
+
+| Memory limit | Mode the launcher picks | RAM tier | Decode, 1 request | 4 requests | 8 requests | Time to first token, p50 |
+|---|---|---|---:|---:|---:|---:|
+| 96 GiB, this release | `3bit-long-cache-mtp-native` | 12 GiB per GPU | 252.4 tok/s | 504.5 | 636.7 | 81 ms |
+| 64 GiB, this release | `3bit-long-cache-mtp-native` | off, hits from VRAM | 252.4 tok/s | 498.8 | 643.7 | 81 ms |
+| either, previous release | `3bit-cache-native` | | 101.0 tok/s | 279.7 | 403.4 | 73 ms |
+
+Both rows ran on our 251 GiB host with the server container capped by `--memory`, not on a 96 GB or 64 GB machine. The
+cap limits the container, but the weights still load through the big host's page cache, so a cold start on a real small
+host is untested. A machine sold as 64 GB has about 62 GiB usable: it is below the 63 GiB line and keeps
+`3bit-cache-native` unless you name the mode. Under the 64 GiB cap the container reached its limit while the weights
+loaded and settled at about 58 GiB (2 Dec run). User-pointer memory can pause when the kernel compacts host memory; these
+runs had no such pause once the server was ready.
+
+### Unchanged
+The tokens: every gate pair matched its cold run token for token, and the temperature-0 answers equal the previous
+release's. The weights (no new download). The prefix cache and its hit times: a 200,000-token prompt sent again came back
+from the RAM tier in 0.82 to 0.88 s to the first token, against 25.6 to 25.8 s cold. The thrash case of 11 sessions
+(2.05M tokens) resumed 9 of 11 from the tier, as in the 26 October release.
+
+Session hibernation is not part of this release: with `--extend-cache` the mode runs on the 7 November image with the
+7 November tier settings and speed, until the disk tier has its own gate on the new executor. The 4-bit prefix-caching
+modes also keep their image and the tier trade (206.9 tok/s with the tier, 232.6 without). Every other command and mode
+is unchanged: same image, same files, same numbers. That includes `--fn-worker native` without `--prefix-caching` (the
+29 November release, 287.2 tok/s).
+
+Image 20261203-kvc-v1 serves `3bit-long-cache-mtp-native` only. It is the 20261107-hib-v1 image plus one layer of about
+14 MB with a new executor folder. No file of the 7 November image is changed, and a host that has it pulls only the new
+layer.
+
+Limits of these figures: one host (two R9700 at PCIe 4.0 x16, 251 GiB of RAM), one benchmark version, 300 W per card.
+[BENCHMARKS.md](BENCHMARKS.md#release-20261203) has the per-run values.
+
+### Known issue: the GPU driver can pause the server while it starts
+In four of seven starts on this image the kernel's eviction counter rose before the server was ready: 6.5, 9.1, 28.4 and
+122.8 s, summed over both cards. The driver pauses the server's GPU queues for that time, so the start takes longer
+(98 to 186 s to ready in these runs; the longest was the first start on an empty cache folder). The 7 November image
+shows it too (7.0 s in one of two starts), so it is older than this release. After the server was ready the counter did
+not move in any run.
+
 ## Release 20261129: more drafts per step on the 3-bit native mode
 `run-flashnext.sh --fn-worker native` (`--mode decode --fn-worker native`) drafts more tokens per step when one request is
 running: 4 at temperature 0 (it was 3) and 3 to 5 above it, where the host picks the depth from the drafter's probabilities

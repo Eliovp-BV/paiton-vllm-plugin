@@ -34,8 +34,8 @@ Every command starts with `bash models/Qwen3.8-Flash-Next/`.
 | The fastest chat and code | `run-flashnext.sh --fn-worker native` | 3-bit, 287.2 tok/s for one request, 712.2 tok/s for 8, 98K-token window | 128 GB+ |
 | The most accurate answers | `run-flashnext-4bit.sh --fn-worker native` | 4-bit, 245.3 tok/s for one request, 566.7 tok/s for 8, 98K-token window | 196 GB+ |
 | Agents and coding tools (long conversations resent every turn) | `run-flashnext-4bit.sh --fn-worker native --prefix-caching` | 4-bit, 262K-token window; a repeated 200K-token prompt starts answering in 0.85 s instead of 33.62 s; 206.9 tok/s for one request | 196 GB+ |
-| Agents and coding tools on the 3-bit | `run-flashnext.sh --fn-worker native --prefix-caching` | 3-bit, 262K-token window with speculative decoding; a repeated 200K-token prompt in 0.68 s instead of 25.84 s; 215.2 tok/s for one request | 128 GB+ |
-| Agents and coding tools on a 64-120 GB host | the same command | the launcher switches to the 3-bit without speculative decoding, 98K-token window; a repeated 90K-token prompt in 0.32 s instead of 10.51 s; 101 tok/s for one request | 64 GB+ |
+| Agents and coding tools on the 3-bit | `run-flashnext.sh --fn-worker native --prefix-caching` | 3-bit, 262K-token window with speculative decoding; a repeated 200K-token prompt in 0.68 s instead of 25.84 s; 252.6 tok/s for one request | 128 GB+ |
+| Agents and coding tools on a host below 120 GB | the same command | with 63 GiB of RAM available the launcher keeps speculative decoding and the 262K-token window: 252.4 tok/s for one request under a 96 GiB memory limit. Below that (a 64 GB machine) it serves the 3-bit without speculative decoding, 98K-token window, 101 tok/s | 64 GB+ |
 | The 4-bit on a 64-128 GB host | `run-flashnext-4bit.sh` | 4-bit on the torch worker, about 190 tok/s for one request; the launcher picks the memory layout | 64 GB+ ([layouts](README-4bit.md#system-ram)) |
 | Image input | `run-flashnext-4bit.sh --vision` | 4-bit with images up to 4K (torch worker) | as above |
 | 200K-token prompts on the 3-bit | `run-flashnext-200k.sh` | 3-bit, 200,000-token window, speculative decoding off, about 100 tok/s | 128 GB+ |
@@ -58,7 +58,7 @@ Host RAM per mode. The launcher checks it and stops with the reason; `--dry-run`
 | Mode | Host RAM |
 |---|---|
 | 3-bit `--fn-worker native` (also `--mode 3bit-long-cache-mtp-native`) | about 60 GiB of free GTT: 128 GB+ at the default GTT limit (half the RAM) |
-| 3-bit `--fn-worker native --prefix-caching` | about 60 GiB of free GTT (128 GB+ at the default GTT limit) for speculative decoding (`3bit-long-cache-mtp-native`); below that the launcher says why and serves `3bit-cache-native` (speculative decoding off) from about 64 GB |
+| 3-bit `--fn-worker native --prefix-caching` | speculative decoding (`3bit-long-cache-mtp-native`) with about 60 GiB of free GTT (128 GB+ at the default GTT limit), or on user-pointer host pools with at least 63 GiB of RAM available; below that the launcher says why and serves `3bit-cache-native` (speculative decoding off) from about 64 GB |
 | `--mode 3bit-cache-native`, `3bit-long-cache-native` | from about 64 GB (RAM prefix tier from about 79 GiB) |
 | 4-bit `--fn-worker native`, with or without `--prefix-caching` | a GTT limit of about 98 GiB: 196 GB+ at the default GTT limit; smaller hosts are refused and pointed at the modes that fit |
 | 3-bit torch default | 128 GB+ |
@@ -102,7 +102,10 @@ There is no automatic fallback: on a host that does not fit, the launcher stops 
 The images are pinned and pulled by digest. The 3-bit native mode (`run-flashnext.sh --fn-worker native`) runs its own
 image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261129-k5-v1` @
 `sha256:1dbfaba0c47c7795b0569eb9510bf767366b891237eaee475f5bb908096c4ae2`. It is the 7 November image plus one layer of about 7.6 GB, and a host that has the
-7 November image pulls only that layer. Every other native mode, the 3-bit with `--prefix-caching` included, keeps the
+7 November image pulls only that layer. The 3-bit with `--prefix-caching` (`3bit-long-cache-mtp-native`) runs
+`ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261203-kvc-v1` @
+`sha256:a1f821def6da49b4556b6a1790f64ab20825500f2758c3d784541d5d1cc7a61b`: the 7 November image plus one layer of about
+14 MB (with `--extend-cache` it stays on the 7 November image). Every other native mode keeps the
 7 November image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @
 `sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c`. That one is the 26 October image plus
 [session hibernation](#session-hibernation-extend-cache); without `--extend-cache` its modes keep the 26 October
@@ -149,10 +152,10 @@ other one: in our 11-session test (2.05M tokens) 9 of 11 resumed from the tier i
 | 200K-token prompt | 33.62 → 0.85 s | 25.84 → 0.68 s |
 | Idle session resumed from the RAM tier | 145K-200K: 0.98-1.17 s (cold 21-30 s) | 200K: 0.88-0.94 s (cold 25.6-25.8 s) |
 
-On a 64-120 GB host the 3-bit runs without speculative decoding (98K window): 32K 3.69 → 0.27 s, 90K 10.51 → 0.32 s.
+On a host with less than 63 GiB of RAM available the 3-bit runs without speculative decoding (98K window): 32K 3.69 → 0.27 s, 90K 10.51 → 0.32 s.
 
 On the 4-bit, `--native-kv-tier off` is faster for single requests (232.6 instead of 206.9 tok/s, 24 Oct) when your sessions fit in
-VRAM (about 311K tokens); on the 3-bit, 252.5 instead of 215.2 tok/s (about 561K tokens in VRAM). Modes, tier sizing, tested host sizes and limits:
+VRAM (about 311K tokens). On the 3-bit the tier costs no decode speed since the 3 December release (252.6 tok/s with it, 252.4 without). Modes, tier sizing, tested host sizes and limits:
 [BENCHMARKS.md](BENCHMARKS.md#native-prefix-caching-details).
 
 <a id="session-hibernation-extend-cache"></a>
@@ -192,7 +195,7 @@ generation and the drive, so a PCIe 3.0 or 5.0 host will give different numbers.
 | 64 GB host (3-bit without speculative decoding) | session resume works there (the RAM tier is off at this host size) |
 
 There is no image input, and the disk tier works only in the native prefix-caching modes. If your sessions fit in VRAM,
-`--native-kv-tier off` is faster for single requests (see above).
+`--native-kv-tier off` is faster for single requests on the 4-bit (see above).
 
 Known issue: after a server restart with `--extend-cache disk`, the GPU driver can evict the GPU queues for 6-13 ms in total
 shortly after the server is ready. We saw it in 2 of 8 restart tests (3 of 24 resumes). Outputs were identical every time and
@@ -214,8 +217,9 @@ weighted over eight prompt categories. The 3-bit `--fn-worker native` row: 29 No
 | 3-bit `--fn-worker native` | **287.2 tok/s** | **712.2 tok/s** | 8,392 tok/s | 56 ms | 98,304 |
 | 4-bit `--fn-worker native` | **245.3 tok/s** | **566.7 tok/s** | 7,788 tok/s | 65 ms | 98,304 |
 | 4-bit `--fn-worker native --prefix-caching` | 206.9 tok/s | 477.6 tok/s | 7,226 tok/s | 107 ms | 262,144 |
-| 3-bit `--fn-worker native --prefix-caching` | 215.2 tok/s | 620.1 tok/s | 8,352 tok/s | 84 ms | 262,144 |
-| 3-bit `--fn-worker native --prefix-caching`, 64-120 GB host | 101.0 tok/s | 403.4 tok/s | 8,731 tok/s | 73 ms | 98,304 |
+| 3-bit `--fn-worker native --prefix-caching` | 252.6 tok/s | 651.9 tok/s | 8,358 tok/s | 82 ms | 262,144 |
+| 3-bit `--fn-worker native --prefix-caching`, 96 GiB memory limit | 252.4 tok/s | 636.7 tok/s | | 81 ms | 262,144 |
+| 3-bit `--fn-worker native --prefix-caching`, less than 63 GiB of RAM available | 101.0 tok/s | 403.4 tok/s | 8,731 tok/s | 73 ms | 98,304 |
 | 3-bit default (torch worker) | 216.3 tok/s | 565.1 tok/s | 8,161 tok/s ¹ | 117 ms | 98,304 |
 | 4-bit default (torch worker) | 189.8 tok/s | 420.7 tok/s | 6,991 tok/s ¹ | 121 ms | 98,304 |
 
@@ -281,8 +285,8 @@ tables and intervals: the model cards ([W3A8](https://huggingface.co/EliovpAI/Qw
 | Start-up | `--settle-s`, `--keep-page-cache`, `--dry-run` |
 
 The launcher picks the image per mode: the 3-bit torch modes run the 3-bit image (`...-20261010-r2`), the 4-bit torch
-modes `...-20261017-r1`, the 3-bit native mode (`--mode decode --fn-worker native`) `...-20261129-k5-v1`, every other
-native mode `...-20261107-hib-v1`.
+modes `...-20261017-r1`, the 3-bit native mode (`--mode decode --fn-worker native`) `...-20261129-k5-v1`, the 3-bit
+native mode with `--prefix-caching` `...-20261203-kvc-v1`, every other native mode `...-20261107-hib-v1`.
 
 <a id="how-the-numbers-were-taken"></a>
 

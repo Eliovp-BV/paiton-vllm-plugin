@@ -73,9 +73,11 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 3 December, Qwen3.8 27B image r8 (new 3-bit weights closer to the 16-bit model, faster first token
-in long conversations). Also on 3 December: Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the
-default drafter on). It follows v1.4.0 of 2 December (on 16 GB cards the first token after a 32K-token prompt comes
+**Latest release:** 3 December, Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
+speed: 252.6 tok/s for one request instead of 215.4; hosts below 120 GB keep speculative decoding with it). Also on
+3 December: Qwen3.8 27B image r8 (new 3-bit weights closer to the 16-bit model, faster first token in long
+conversations) and Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the default drafter on).
+v1.4.1 follows v1.4.0 of 2 December (on 16 GB cards the first token after a 32K-token prompt comes
 after 13 s instead of 24; the prompt cache in system memory works with the drafter; large images are scaled down
 instead of refused).
 [27B release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen38-rocm102-vllm032-20261202-r8) ·

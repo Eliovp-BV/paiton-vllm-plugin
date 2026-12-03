@@ -26,7 +26,7 @@ bash models/Qwen3.8-Flash-Next/run-flashnext-200k.sh       # 200,000-token mode 
 bash models/Qwen3.8-Flash-Next/run-flashnext-exact.sh      # exact-arithmetic prefill, about 7 % slower
 bash models/Qwen3.8-Flash-Next/run-flashnext-cached.sh     # decode mode with prefix caching (agents and coding tools)
 bash models/Qwen3.8-Flash-Next/run-flashnext.sh --fn-worker native   # opt-in: decode mode on the native worker
-bash models/Qwen3.8-Flash-Next/run-flashnext.sh --fn-worker native --prefix-caching   # native prefix caching (3bit-long-cache-mtp-native; 3bit-cache-native on 64-120 GB hosts)
+bash models/Qwen3.8-Flash-Next/run-flashnext.sh --fn-worker native --prefix-caching   # native prefix caching (3bit-long-cache-mtp-native; 3bit-cache-native below 63 GiB of available RAM)
 ```
 
 By hand: `python3 models/Qwen3.8-Flash-Next/launch-flashnext.py --mode decode|prefill-long|decode-nopf|prefill-long-nopf [--prefix-caching] [--dry-run]`
@@ -60,13 +60,16 @@ Network, API key, stopping and troubleshooting: [overview](README.md#use-the-ser
 - Disk: about 116 GB for the weights; the image of the torch modes is 41 GB: `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261010-r2`
   @ `sha256:ea84a147c6dd44f47a41836ace6b39864fab940095c4c0ba13e82537dd9e2a4b` (pinned in modes.json; the launcher pulls it by digest).
   `--fn-worker native` runs `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261129-k5-v1` @ `sha256:1dbfaba0c47c7795b0569eb9510bf767366b891237eaee475f5bb908096c4ae2` instead
-  (the 7 November image plus one layer of about 7.6 GB). `--fn-worker native --prefix-caching` stays on the 7 November image,
+  (the 7 November image plus one layer of about 7.6 GB). `--fn-worker native --prefix-caching` runs
+  `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261203-kvc-v1` @ `sha256:a1f821def6da49b4556b6a1790f64ab20825500f2758c3d784541d5d1cc7a61b`
+  (the 7 November image plus one layer of about 14 MB). The other native cache modes, and `--extend-cache`, stay on the 7 November image,
   `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1` @ `sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c`.
 - Native worker: about 60 GiB of free GTT for the host tables (about 128 GB of RAM or more at the default GTT limit); without it
   the launcher stops with the reason. Native prefix caching: `--prefix-caching` keeps speculative decoding where that GTT is free
-  (tested as 200 and 128 GiB hosts, RAM prefix tier 16 GiB per GPU, about 89 GiB of host RAM in use with the tier); below it the launcher
-  serves `3bit-cache-native` (tested under 128 GiB and 64 GiB memory limits; at 64 GiB the tier is off, hits from VRAM; tight: about
-  7 GiB left after the host tables).
+  (tested as 200 and 128 GiB hosts, RAM prefix tier 16 GiB per GPU, about 89 GiB of host RAM in use with the tier). Below it the
+  launcher keeps speculative decoding on user-pointer host pools when at least 63 GiB of RAM is available (since 3 Dec; tested under
+  96 GiB and 64 GiB memory limits, not on a machine of that size), and otherwise serves `3bit-cache-native` (tested under 128 GiB
+  and 64 GiB memory limits; at 64 GiB the tier is off, hits from VRAM; tight: about 7 GiB left after the host tables).
 - Peak VRAM per card: 30.3 GiB in `decode`, 31.5 GiB in `prefill-long` under 64K-128K prefill load.
 
 ## Native worker (opt-in)
@@ -113,9 +116,10 @@ it pulls only the new layer.
 
 `--mode decode --fn-worker native --prefix-caching` switches to `--mode 3bit-long-cache-mtp-native` (262,144-token
 window, speculative decoding on) where the free GTT holds the host tables (about 60 GiB: 128 GB+ at the default GTT
-limit). On a smaller host the launcher says why and serves `--mode 3bit-cache-native` (98,304-token window,
-speculative decoding off) instead. `--mode 3bit-long-cache-native` has a 262,144-token window, also with speculative
-decoding off.
+limit). On a smaller host with at least 63 GiB of RAM available the launcher keeps that mode with the host tables in
+user-pointer memory (since 3 Dec; [figures and limits](BENCHMARKS.md#release-20261203)). Below 63 GiB it says why and
+serves `--mode 3bit-cache-native` (98,304-token window, speculative decoding off) instead. `--mode 3bit-long-cache-native`
+has a 262,144-token window, also with speculative decoding off.
 
 The two modes without speculative decoding use prefix caching with 2,048-token blocks and a RAM prefix tier sized from
 the host (`--native-kv-tier auto`, up to 16 GiB per GPU). They start from about 63 GiB of RAM (RAM tier off at 64 GiB,
@@ -125,8 +129,8 @@ Speed without prefix hits (BetterBench standard profile):
 
 | Mode | Decode, 1 request | 8 requests | Prefill, 64K prompt |
 |---|---:|---:|---:|
-| `3bit-long-cache-mtp-native`, RAM tier on | 215.2 tok/s | 620.1 tok/s | 8,352 tok/s |
-| `3bit-long-cache-mtp-native`, `--native-kv-tier off` | 252.5 tok/s | 637.0 tok/s | 8,387 tok/s |
+| `3bit-long-cache-mtp-native`, RAM tier on | 252.6 tok/s | 651.9 tok/s | 8,358 tok/s |
+| `3bit-long-cache-mtp-native`, `--native-kv-tier off` | 252.4 tok/s | 652.9 tok/s | 8,405 tok/s |
 | `3bit-cache-native` | 101.0 tok/s | 403.4 tok/s | 8,731 tok/s |
 | `3bit-long-cache-native` | 100.5 tok/s | 401.5 tok/s | 8,725 tok/s |
 | For comparison: `--mode decode --fn-worker native` with speculative decoding, no prefix caching (29 Nov) | 287.2 tok/s | 712.2 tok/s | 8,392 tok/s |
@@ -208,4 +212,4 @@ KL measures how far the next-word probabilities are from the 16-bit model's (two
 - 98,304-token window in `decode` (MTP pool, also with `--fn-worker native`), 200,000 in `prefill-long` with MTP off. No image
   input in this release.
 - The native worker is opt-in and has request-API limits ([overview](README.md#request-api-limits)). On hosts below about 60 GiB
-  of free GTT, native prefix caching runs with speculative decoding off (`3bit-cache-native`).
+  of free GTT and with less than 63 GiB of RAM available, native prefix caching runs with speculative decoding off (`3bit-cache-native`).

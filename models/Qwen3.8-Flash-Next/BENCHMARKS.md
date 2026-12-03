@@ -1,5 +1,48 @@
 # Benchmarks (measured on the shipped release image through this directory's launcher; BetterBench 0.6.0 standard profile through the vLLM OpenAI server, exact bf16 wire, cold prefix cache, 2x R9700)
 
+<a id="release-20261203"></a>
+
+## Release 20261203 (3 Dec 2026)
+
+Only `--mode 3bit-long-cache-mtp-native` (`--mode decode --fn-worker native --prefix-caching`) changes in this release.
+The table has it on its release image next to the previous release (the 7 November image), RAM tier on (16 GiB per GPU)
+in both. Fresh servers in the order previous, new, new, previous; both runs of each side are listed.
+
+| | previous release (7 Nov image) | this release | change of the means |
+|---|---:|---:|---:|
+| Decode, 1 request (tok/s) | 215.3 and 215.5 | 252.5 and 252.6 | +17.2 % |
+| 4 requests (tok/s) | 470.2 and 470.2 | 499.6 and 496.7 | +5.9 % |
+| 8 requests (tok/s) | 608.6 and 620.2 | 657.3 and 646.4 | +6.1 % |
+| Time to first token, p50 | 85 and 84 ms | 82 and 81 ms | |
+| Gap between stream updates, p50 / p99 (ms) | 13.4 / 13.9 in both | 11.4 / 12.0 in both | |
+| Prefill, 64K prompt (tok/s) | 8,360 and 8,366 | 8,376 and 8,339 | |
+| Prefill, 128K prompt (tok/s) | 8,159 and 8,156 | 8,142 and 8,138 | -0.2 % |
+
+This release with `--native-kv-tier off`, one run: 252.4 tok/s for one request, 498.1 for four, 652.9 for eight, time to
+first token 81 ms, prefill 8,405 tok/s at 64K.
+
+Gates on the release image through the release launcher: the served prefix-cache gate passed 19 of 19 checks (13 of 13
+pairs token-identical to their cold run; a 200,000-token prompt from the RAM tier in 0.82 to 0.88 s against 25.6 to
+25.8 s cold; 5 minutes of mixed load without an error); the temperature-0 answers are equal to the previous release's;
+the 11-session thrash case (2.05M tokens) resumed 9 of 11 sessions from the tier with all 8 checked sessions equal to
+their cold run.
+
+Hosts below about 120 GB: the launcher keeps this mode on user-pointer host pools when at least 63 GiB of RAM is
+available (before: `3bit-cache-native`). Served through the default command with the container capped:
+
+| Memory limit | Mode the launcher picks | RAM tier | Decode, 1 request | 4 requests | 8 requests | Time to first token, p50 |
+|---|---|---|---:|---:|---:|---:|
+| 96 GiB, this release | `3bit-long-cache-mtp-native` | 12 GiB per GPU | 252.4 tok/s | 504.5 | 636.7 | 81 ms |
+| 64 GiB, this release | `3bit-long-cache-mtp-native` | off, hits from VRAM | 252.4 tok/s | 498.8 | 643.7 | 81 ms |
+| either, previous release | `3bit-cache-native` | | 101.0 tok/s | 279.7 | 403.4 | 73 ms |
+
+Both rows ran on our 251 GiB host with the server container capped by `--memory`, not on a 96 GB or 64 GB machine. The
+cap limits the container, but the weights still load through the big host's page cache, so a cold start on a real small
+host is untested. A machine sold as 64 GB has about 62 GiB usable: it is below the 63 GiB line and keeps
+`3bit-cache-native` unless you name the mode. Under the 64 GiB cap the container reached its limit while the weights
+loaded and settled at about 58 GiB (2 Dec run). User-pointer memory can pause when the kernel compacts host memory; these
+runs had no such pause once the server was ready.
+
 <a id="release-20261129"></a>
 
 ## Release 20261129 (29 Nov 2026)
@@ -126,9 +169,9 @@ be named with `--mode`:
 |---|---|---:|---|---|---|
 | `4bit-long-cache-mtp-native` | `--mode 4bit --fn-worker native --prefix-caching` (also from `4bit-long-native`) | 262,144 | on (MTP 3) | 2.5 GiB per GPU, about 311K tokens | GTT limit about 98 GiB |
 | `4bit-long-cache-native` | `--mode 4bit-long-cache-native` | 262,144 | off | | GTT limit about 98 GiB |
-| `3bit-cache-native` | `--mode decode --fn-worker native --prefix-caching` when the free GTT is below 60 GiB (64-120 GB hosts), or named | 98,304 | off | | from about 63 GiB of RAM |
+| `3bit-cache-native` | `--mode decode --fn-worker native --prefix-caching` when the free GTT is below 60 GiB and less than 63 GiB of RAM is available (a 64 GB host), or named | 98,304 | off | | from about 63 GiB of RAM |
 | `3bit-long-cache-native` | `--mode 3bit-long-cache-native` | 262,144 | off | | from about 63 GiB of RAM |
-| `3bit-long-cache-mtp-native` | `--mode decode --fn-worker native --prefix-caching` with at least 60 GiB of free GTT (128 GB+ at the default GTT limit) | 262,144 | on (MTP 3) | 4.5 GiB per GPU, about 561K tokens | as 3-bit native |
+| `3bit-long-cache-mtp-native` | `--mode decode --fn-worker native --prefix-caching` with at least 60 GiB of free GTT (128 GB+ at the default GTT limit), or with less GTT and at least 63 GiB of RAM available (user-pointer host pools, since 3 Dec) | 262,144 | on (MTP 3) | 4.5 GiB per GPU, about 561K tokens | as 3-bit native, or from 63 GiB of available RAM |
 
 - **Blocks.** 2,048 tokens; a hit resumes on a block boundary and gives the same tokens as a cold start of the same request. With
   speculative decoding a hit resumes one block earlier (the draft layer's last block is recomputed), so a hit reads up to about
@@ -150,8 +193,9 @@ be named with `--mode`:
 - **Tier trade on the speculative cache modes.** With the tier on, the executor runs without early token return and without the
   MALL prefetch (both share the side stream the tier copies on); the launcher switches them and prints the trade. 4-bit:
   206.9 tok/s single-request decode with the tier (24 Oct release run), 232.6 with `--native-kv-tier off` (24 Oct, rc2 gate run:
-  232.6 / 104 ms / 7,270 / 487.5 / 397.6); 3-bit `3bit-long-cache-mtp-native` 213.5 / 85 ms / 8,346 / 611.0 / 460.4 with the
-  tier, 250.0 / 81 / 8,404 / 657.7 / 505.1 without.
+  232.6 / 104 ms / 7,270 / 487.5 / 397.6). The 3-bit `3bit-long-cache-mtp-native` had the same trade until the 3 December
+  release (213.5 / 85 ms / 8,346 / 611.0 / 460.4 with the tier, 250.0 / 81 / 8,404 / 657.7 / 505.1 without); since then it
+  runs both with the tier ([Release 20261203](#release-20261203)), except with `--extend-cache`.
 - **Speed of the cache modes without speculative decoding** (BetterBench standard, 23 Oct; decode / TTFT p50 / prefill @64K /
   8 requests / 4 requests): `4bit-long-cache-native` 94.2 / 110 ms / 6,918 / 313.0 / 233.8; `3bit-cache-native` 101.0 / 73 ms /
   8,731 / 403.4 / 279.7; `3bit-long-cache-native` 100.5 / 73 ms / 8,725 / 401.5 / 279.0.
