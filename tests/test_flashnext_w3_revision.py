@@ -100,16 +100,16 @@ def test_release_name_check(lf, monkeypatch, tmp_path, capsys, rel, ok):
 
 
 ALIASED = [(['--mode', 'decode', '--fn-worker', 'native', '--drafter', 'stock'], 'fnexec-k5/manifest-3bit-stock'),
-           (['--mode', 'decode', '--fn-worker', 'native', '--prefix-caching', '--drafter', 'stock'], 'fnexec-pc/manifest-3bit-long-cache-mtp-native-stock'),
+           (['--mode', 'decode', '--fn-worker', 'native', '--prefix-caching', '--drafter', 'stock'], 'fnexec-pc2/manifest-3bit-long-cache-mtp-native-stock'),
            (['--mode', '3bit-cache-native'], 'fnexec-pc/manifest-3bit-cache-native'),
            (['--mode', '3bit-long-cache-native'], 'fnexec-pc/manifest-3bit-long-cache-native'),
-           (['--mode', '3bit-long-cache-mtp-native', '--drafter', 'stock'], 'fnexec-pc/manifest-3bit-long-cache-mtp-native-stock')]
+           (['--mode', '3bit-long-cache-mtp-native', '--drafter', 'stock'], 'fnexec-pc2/manifest-3bit-long-cache-mtp-native-stock')]
 
 
 def aliased_checkpoint(lf, monkeypatch, tmp_path, body=b'{"name": "new"}'):
     w = checkpoint(tmp_path / 'new'); (w / 'manifest.json').write_bytes(body)
     sha = hashlib.sha256(body).hexdigest()
-    for key in ('image_4bit_native', 'image_3bit_native_k5'):   # k5 rc (29 Nov): --mode decode --fn-worker native runs its own image
+    for key in ('image_4bit_native', 'image_3bit_native_k5', 'image_3bit_cache_kvc'):   # k5 rc (29 Nov) and kvc rc (3 Dec): these modes run their own image
         img = lf.COMMON[key]
         monkeypatch.setitem(img, 'fnexec_manifest_alias', {sha: dict(next(iter(img['fnexec_manifest_alias'].values())))})
     return w

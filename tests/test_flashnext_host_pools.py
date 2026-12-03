@@ -370,6 +370,12 @@ def test_every_mode_runs_its_r2_image(lf, monkeypatch, capsys, tmp_path, mode):
         k5 = lf.COMMON['image_3bit_native_k5']
         assert key == 'image_3bit_native_k5' and k5['tag'].endswith('20261129-k5-v1') and f"{k5['tag']}@{k5['digest']}" in run_args
         return
+    if mode == '3bit-long-cache-mtp-native':   # kvc rc (3 Dec): hib-v1 plus the fnexec-pc2 layer, the tier next to early tokens and the prefetch
+        kvc = lf.COMMON['image_3bit_cache_kvc']
+        assert key == 'image_3bit_cache_kvc' and kvc['tag'].endswith('20261203-kvc-v1') and f"{kvc['tag']}@{kvc['digest']}" in run_args
+        assert '/opt/paiton/runtime/fnexec-pc2/libpaiton_fnexec.so' in run_args and 'PAITON_FN_KVT_COEXIST=1' in run_args
+        assert 'PAITON_FN_EARLY_TOKENS=1' in run_args and 'PAITON_FN_MALL_PF=off' not in run_args
+        return
     if mode.endswith('-native'):   # release candidate 20261023-pc: one local image for every other native mode
         assert 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261107-hib-v1@sha256:4c952985709a7c8feccdda9ca68db087f83b3b24ab75a547e7167a32c618f93c' in run_args
         return

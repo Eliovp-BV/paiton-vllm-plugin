@@ -292,6 +292,30 @@
         "3bit-long-cache-mtp-native"
       ],
       "drafter_in_image": "b4gh5-mtpft"
+    },
+    "image_3bit_cache_kvc": {
+      "tag": "ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261203-kvc-v1",
+      "digest": "sha256:a1f821def6da49b4556b6a1790f64ab20825500f2758c3d784541d5d1cc7a61b",
+      "fnexec_manifest_alias": {
+        "8a5c91161dacb4690328c6fd64d1cdc8b1986f8fcc4ee3e70293c919b9de71ad": {
+          "suffix": "w3a8-71faf406",
+          "files": ["manifest-3bit-stock.json", "manifest-3bit-cache-native.json", "manifest-3bit-long-cache-native.json", "manifest-3bit-long-cache-mtp-native-stock.json"]
+        }
+      },
+      "fnexec_manifest_alias_note": "checkpoint manifest.json sha256 -> the image's executor manifests for that checkpoint (<file stem>-<suffix>.json): the W3A8 71faf406 weights are a strict drop-in for B3h (identical tensor index and sizes), so rc3 carries the B3h plans with container.manifest_sha256 of the new manifest; the B3h files stay for 829b089b",
+      "note": "3-bit prefix-caching release image 20261203-kvc-v1 (--mode 3bit-long-cache-mtp-native): the 20261107-hib-v1 image (4c952985) plus one layer of about 14 MB with one new directory, /opt/paiton/runtime/fnexec-pc2: the fnexec-pc mode files unchanged and the executor from 0c19ed93 + a92c8ed0, which keeps early token return and the MALL prefetch next to the RAM prefix tier (PAITON_FN_KVT_COEXIST=1). No file of hib-v1 is changed",
+      "fnexec_in_image": true,
+      "fnexec_modes": [
+        "4bit",
+        "4bit-long-native",
+        "3bit",
+        "4bit-long-cache-native",
+        "3bit-cache-native",
+        "3bit-long-cache-native",
+        "4bit-long-cache-mtp-native",
+        "3bit-long-cache-mtp-native"
+      ],
+      "drafter_in_image": "b4gh5-mtpft"
     }
   },
   "modes": {
@@ -4087,7 +4111,7 @@
       "host_pools_default": "auto",
       "kv_pool_tokens": 560951,
       "status": "release candidate 20261024-pc-rc2: named mode (--mode 3bit-long-cache-mtp-native); served gate 24 Oct PASS 19/19 with the RAM tier on 252 GiB; --prefix-caching on --mode decode --fn-worker native routes here where the free GTT holds the GTT host pools (3bit-cache-native below that)",
-      "image_key": "image_4bit_native",
+      "image_key": "image_3bit_cache_kvc",
       "native": {
         "worker_cls": "paiton_vllm_plugin.flashnext.fnworker.PaitonFNWorker",
         "mask_invalid": "99,98",
@@ -4118,7 +4142,7 @@
           "PAITON_TP_COLLECTIVE_PATH": "/opt/paiton/runtime/tp-collective-rsll/tp_collective.so"
         },
         "note": "3-bit, native Paiton worker with MTP (K 3) and prefix caching: align mode, 2,048-token blocks, 262,144-token window, KV 4.5 GiB per GPU (560,951 tokens)",
-        "lib_dir_mount": "/opt/paiton/runtime/fnexec-pc",
+        "lib_dir_mount": "/opt/paiton/runtime/fnexec-pc2",
         "all_vram": true,
         "all_vram_note": "the 3-bit manifest places every expert in VRAM: no dynamic tier, so the idle-KV lease, ACT lend and TIER_DYNAMIC=1 fail the executor start (E_ARGS); the launcher refuses them up front",
         "native_only": true,
@@ -4141,8 +4165,7 @@
           },
           "env": {
             "PAITON_FN_KV_TIER": "1",
-            "PAITON_FN_EARLY_TOKENS": "0",
-            "PAITON_FN_MALL_PF": "off"
+            "PAITON_FN_KVT_COEXIST": "1"
           },
           "min_gib_per_gpu": 1.0,
           "status": "release candidate 20261024-pc-rc2: on by default, sized at start from the host (--native-kv-tier auto; GIB or off override it)",
@@ -4152,7 +4175,7 @@
             "min_gib_per_gpu": 2,
             "host_reserve_gib": 8
           },
-          "trade": "with the RAM tier on, the executor needs PAITON_FN_EARLY_TOKENS=0 and PAITON_FN_MALL_PF=off (its block copies run on the side stream): measured 24 Oct, BetterBench standard decode 213.5 tok/s tier on vs 250.0 tier off (n=8 611.0 vs 657.7); --native-kv-tier off keeps the faster settings"
+          "trade": "the RAM tier runs next to early token return and the MALL prefetch (PAITON_FN_KVT_COEXIST=1, image 20261203-kvc-v1): measured 2 to 3 Dec, BetterBench standard decode 252.6 tok/s with the tier on (215.5 on the 20261107-hib-v1 image, which turned both off with the tier); mirrored old, new, new, old"
         },
         "torch_reference_mode": "prefill-long"
       }

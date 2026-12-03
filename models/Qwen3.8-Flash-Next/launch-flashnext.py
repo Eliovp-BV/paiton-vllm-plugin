@@ -1414,7 +1414,8 @@ def main():
         k, sep, v = kv.partition('=')
         if not sep or not re.fullmatch(r'PAITON_FN_[A-Z0-9_]+', k): sys.exit(f'--dev-env {kv!r}: expected PAITON_FN_<NAME>=<value>')
         env[k] = v
-    if env.get('PAITON_FN_MALL_PF', 'off') not in ('', '0', 'off') and (env.get('PAITON_FN_KV_TIER') == '1' or env.get('PAITON_FN_KVT_LAYOUT')):
+    if env.get('PAITON_FN_MALL_PF', 'off') not in ('', '0', 'off') and (env.get('PAITON_FN_KV_TIER') == '1' or env.get('PAITON_FN_KVT_LAYOUT')) \
+            and env.get('PAITON_FN_KVT_COEXIST', '0') in ('', '0'):   # the kvc executor (fnexec-pc2) serves the pair
         sys.exit(f'--mode {a.mode}: PAITON_FN_MALL_PF={env["PAITON_FN_MALL_PF"]} and the RAM prefix tier (--native-kv-tier) are not supported together '
                  '(the head4 executor refuses the pair); pass --native-env PAITON_FN_MALL_PF=off with the tier')
     if (m.get('native') or {}).get('all_vram') and (a.fn_worker or 'native') == 'native':   # no host experts: no dynamic tier to lend from
