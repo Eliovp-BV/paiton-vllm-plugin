@@ -27,7 +27,7 @@ with the launcher of the r5 tag ([how](README.md#mxfp4-on-r5)).
 
 ### Release notes: 2 December 2026 (image r8, current)
 
-The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8` (`{{R8_DIGEST}}`) is r7 plus four layers: two Python files
+The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8` (`sha256:fef7eb581183deda93187741642dc639e5509c461c82fd194e1d279f1110c463`) is r7 plus four layers: two Python files
 for the API server, the kernels and adapter for new 3-bit weights, a compile-cache seed with their graphs, and an
 updated adapter file. Base
 image, vLLM and launch settings are r7's: for every documented mode the launcher builds the same Docker command for r8

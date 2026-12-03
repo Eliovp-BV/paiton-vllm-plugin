@@ -28,7 +28,7 @@ IMAGES = {
     # prompt tail), and one layer with the W3SB kernels (3-bit codes 2q + b, one shared bit per 8 weights) and a
     # compile-cache seed with their graphs. It runs the W3SB weights and the 7 November INT3 weights; launch settings
     # are r7's.
-    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8@{{PIN:R8_DIGEST}}',
+    '65k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8@sha256:fef7eb581183deda93187741642dc639e5509c461c82fd194e1d279f1110c463',
     '200k': 'ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm10-vllm029-200k-20260918-r2@sha256:32dab97330ea84b86967537d25f91878c30f21ff844f71369508c5a049b89178',
 }
 PREVIOUS_IMAGES = {
