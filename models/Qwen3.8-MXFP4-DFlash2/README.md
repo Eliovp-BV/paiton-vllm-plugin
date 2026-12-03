@@ -31,7 +31,7 @@ server now keeps the token ids of recent long prompts and tokenizes only the new
 `--mode long-kv4` the first token of a follow-up turn in an agent conversation at about 200K tokens comes after 0.79 s
 instead of 1.20 s, and the whole 25-turn conversation takes 7.7 % less time. A decode step takes r7's time when both
 draft the same number of tokens; with several requests, tokens per second follow how many drafted tokens the weights
-accept, which varies by prompt ([release notes](REFERENCE.md#release-notes-2-december-2026)). The new weights need r8;
+accept, which varies by prompt ([release notes](REFERENCE.md#release-notes-2-december-2026)). r8 also fixes the rounding in the GDN norm kernel that runs for one to four requests: it now gives the same fp8 values as the kernel used for larger batches. The new weights need r8;
 the 7 November weights ([EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4), revision
 `aee42dfdb78e851462743120a575bf2d6f7b9882`) still run on r8 and r7. The 30 November image r7 decodes 1.1 % (four requests) to 2.0 %
 (eight requests) faster per draft step than r6 ([r7 release notes](REFERENCE.md#release-notes-30-november-2026)). The
@@ -152,7 +152,7 @@ cd paiton-vllm-plugin
 
 Already cloned it? Run `git pull` in your checkout. The launcher pins the **2 December r8** image,
 `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8@sha256:fef7eb581183deda93187741642dc639e5509c461c82fd194e1d279f1110c463`, and Docker pulls it on the first
-start ([what changed](REFERENCE.md#release-notes-2-december-2026)). r8 is r7 plus four layers (about 320 MB
+start ([what changed](REFERENCE.md#release-notes-2-december-2026)). r8 is r7 plus six layers (about 655 MB
 unpacked): with r7 on the machine, Docker downloads only those. From r5 or older, Docker downloads most of the image again. r7 and
 r6 still run with this launcher and `--image`, with the 7 November weights. Earlier releases run with the launcher of the r5 tag:
 [run an earlier release](HISTORY.md#run-an-earlier-release).

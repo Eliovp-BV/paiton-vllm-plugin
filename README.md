@@ -73,10 +73,12 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 3 December, Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the default
-drafter on). It follows v1.4.0 of 2 December (on 16 GB cards the first token after a 32K-token prompt comes
+**Latest release:** 3 December, Qwen3.8 27B image r8 (new 3-bit weights closer to the 16-bit model, faster first token
+in long conversations). Also on 3 December: Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the
+default drafter on). It follows v1.4.0 of 2 December (on 16 GB cards the first token after a 32K-token prompt comes
 after 13 s instead of 24; the prompt cache in system memory works with the drafter; large images are scaled down
 instead of refused).
+[27B release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen38-rocm102-vllm032-20261202-r8) ·
 [v1.4.1 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.1) ·
 [v1.4.0 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.0) ·
 [earlier announcements](HISTORY.md).
@@ -156,7 +158,7 @@ Free disk space for the first start (image sizes as Docker stores them, unpacked
 | Model | Disk |
 | --- | --- |
 | MiniCPM5-2B | 60 GB, the container runtime included |
-| Qwen3.8 27B | about 103 GB with the 3-bit weights: the r8 image (67.7 GB), the target (23.4 GB), the draft model (2.1 GB) and the 3-bit weights (9.6 GB) |
+| Qwen3.8 27B | about 103 GB with the 3-bit weights: the r8 image (68.1 GB), the target (23.4 GB), the draft model (2.1 GB) and the 3-bit weights (9.6 GB) |
 | Qwen3.8 Flash Next | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus the image: 41 GB for the 3-bit torch modes, 56 GB for the 4-bit and the other native modes, 70 GB for the 3-bit `--fn-worker native` |
 | Inkling 2 Mini | 21.2 GB of weights and draft model and the image (a 23 GB download, 67 GB on disk); 9.6 GB more for the 3-bit image's expert files |
 

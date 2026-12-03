@@ -27,16 +27,16 @@ with the launcher of the r5 tag ([how](README.md#mxfp4-on-r5)).
 
 ### Release notes: 2 December 2026 (image r8, current)
 
-The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8` (`sha256:fef7eb581183deda93187741642dc639e5509c461c82fd194e1d279f1110c463`) is r7 plus four layers: two Python files
-for the API server, the kernels and adapter for new 3-bit weights, a compile-cache seed with their graphs, and an
-updated adapter file. Base
+The image `ghcr.io/eliovp/paiton-vllm-plugin:qwen38-rocm102-vllm032-20261202-r8` (`sha256:fef7eb581183deda93187741642dc639e5509c461c82fd194e1d279f1110c463`) is r7 plus six layers: two Python files
+for the API server, the kernels and adapter for new 3-bit weights, a compile-cache seed with their graphs, an
+updated adapter file, the fixed GDN norm kernel, and a compile-cache seed that matches it. Base
 image, vLLM and launch settings are r7's: for every documented mode the launcher builds the same Docker command for r8
 as for r7, apart from the image. New 3-bit weights, in
 a format with one bit shared by 8 weights, come closer to the 16-bit model and read prompts 2.5 to 3.0 % faster. The
 API server keeps the token ids of recent long prompts, so in an agent conversation at about 200K tokens a follow-up
 turn gets its first token after 0.79 s instead of 1.20 s. The new weights are in a new Hugging Face repository,
 [EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4). The
-7 November weights still run on r8.
+7 November weights still run on r8. r8 also fixes the rounding in the GDN norm kernel that runs for one to four requests: it now gives the same fp8 values as the kernel used for larger batches.
 
 New 3-bit weights:
 
@@ -50,8 +50,6 @@ New 3-bit weights:
 - New kernels: a decode GEMV for the new format, and a prefill GEMM that adds the products of 3-bit codes and 4-bit
   activations in integers and applies the scales once per 128-element group. The image has a compile-cache seed with
   their graphs, so the first start on an empty cache takes 90 to 96 s (r7: 93 to 102 s).
-- The 7 November weights run on r8 with the same kernels as on r7. With them, r8 gives r7's greedy answers
-  for the 32 release prompts and the 16 agent prompts.
 
 Faster API server for long prompts:
 
@@ -72,9 +70,9 @@ Faster API server for long prompts:
 
 Existing installs: run `git pull`, then download the new 3-bit weights (9.56 GB) from
 [EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-SB-Paiton-RDNA4)
-(revision `f02c4a0d59703039a7208ea542120b12c50188f1`) as in the guide, and run `sha256sum -c SHA256SUMS`. The image is r7 plus four layers,
-about 320 MB unpacked: two Python files for the API server, the kernels and adapter for the new weights, the
-compile-cache seed, and an updated adapter file. With r7 on the machine, Docker downloads only those. The new weights need r8: with `--image` set
+(revision `f02c4a0d59703039a7208ea542120b12c50188f1`) as in the guide, and run `sha256sum -c SHA256SUMS`. The image is r7 plus six layers,
+about 655 MB unpacked: two Python files for the API server, the kernels and adapter for the new weights, the
+compile-cache seed, an updated adapter file, the fixed GDN norm kernel, and a compile-cache seed that matches it. With r7 on the machine, Docker downloads only those. The new weights need r8: with `--image` set
 to r7 or older, the launcher stops and says so. The 7 November weights (repository
 [EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen3.8-27B-W3Rot-INT3-Paiton-RDNA4),
 revision `aee42dfdb78e851462743120a575bf2d6f7b9882`) run on r8 and on the older images. The SSD tier keeps one folder
@@ -127,8 +125,7 @@ one card):
 | `--mode long-kv4`, agent conversation at about 200K tokens, decode per draft step | 0.4 % slower |
 
 Both together on the release image, r8 with the new weights against r8 with the 7 November weights, one card, mirrored
-order. The 7 November arm ran on r8 without the new kernel layer; with those weights, r8 gives the same tokens either
-way.
+order. The 7 November arm ran on r8 without the new kernel layer.
 
 | r8, new weights against the 7 November weights | Change | Gap |
 | --- | ---: | ---: |
@@ -148,19 +145,13 @@ The RAM tier change is smaller than the gap between the two runs of one image. O
 With several requests, tokens per second depend on how many drafted tokens the weights accept. The DFlash2 drafter
 drafts longer when it is accepted more, so a step takes longer and carries more tokens. The new weights accept more
 on some prompts and fewer on others, which gives the +11.7 % and −2.2 % above. The SSD tier, `--vision` and start
-until ready are within ±2 % of r7. One request at a time, the 16 agent prompts and draft acceptance with the
-7 November weights are r7's; the API server uses the same memory as on r7. In the 200K agent conversation, the
+until ready are within ±2 % of r7. The API server uses the same memory as on r7. In the 200K agent conversation, the
 server's decode time per draft step is 0.2 % higher with the token-id cache: the GPU idles less between turns, and
 with a 0.4 s pause before each turn it is the same as on r7. Timed at the client as total time minus first-token
 time, r8 looks 10 % slower at 200K, because on r7 the first token arrives late and the next tokens follow in a burst.
 
-Same answers: each image gave the same tokens in both of its runs, for every request set. With the 7 November
-weights, r8 gives r7's greedy tokens for the 32 release prompts, the 16 agent prompts, the 32 vision prompts, the
-long-kv4 agent replays, the cache-hit against cold-read probes, every RAM tier, SSD tier and 512K request and the
-512K chat turns. With `PAITON_TOKCACHE=check`, 111 requests gave the same ids from the cache as from a full encode.
-With the new weights, the release image gives the same greedy tokens as the new kernels on r7 for the 32 release
-prompts, the 16 agent prompts, the 32 `--vision` prompts and the image and chat probes, and the same 25 replies in
-both runs of the 200K conversation. With four requests in flight and free admission order the answers can differ
+Same answers: with `PAITON_TOKCACHE=check`, 111 requests gave the same ids from the cache as from a full encode.
+With four requests in flight and free admission order the answers can differ
 from run to run, on r7 as well.
 
 Known issues: every server prints `[paiton] install_attn_config_hook failed: AttributeError(...)`
