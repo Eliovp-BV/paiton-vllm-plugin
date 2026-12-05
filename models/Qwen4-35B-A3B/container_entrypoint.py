@@ -212,6 +212,8 @@ def main():
     a = ap.parse_args()
     if a.vision_max_pixels and not a.vision:
         ap.error('--vision-max-pixels needs --vision')
+    if a.vision and a.kv != profile['kv_default']:  # 4-bit + 16-bit pages + tower is below 131,072 tokens: not measured
+        ap.error(f"--vision runs with the default {profile['kv_default']} KV pages only")
     if a.vision:  # the vision tower's memory comes from the KV pool: a smaller context limit where it does not fit
         limits[a.weights] = min(limits[a.weights], vis['per_weights'][a.weights]['--max-model-len'])
         for v in kv_limits.values():
