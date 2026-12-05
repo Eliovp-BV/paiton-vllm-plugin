@@ -1,0 +1,2 @@
+[vllm.general_plugins]
+paiton_q4_vram_cap = paiton_q4_vram_cap:register
