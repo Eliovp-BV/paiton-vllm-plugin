@@ -2,8 +2,9 @@
 
 # Paiton
 
-**Paiton makes local AI models run fast on the AMD Radeon AI PRO R9700.** Qwen3.8 27B answers at about 180 tokens per
-second on one 32 GB card, with up to 262,144 tokens of context.
+**Paiton makes local AI models run fast on the AMD Radeon AI PRO R9700.** Qwen4-35B-A3B answers at about 285 tokens
+per second on one 32 GB card, reads prompts at about 9,000 tokens per second and takes up to 499,712 tokens of context
+(3-bit weights).
 
 Chat and coding models run in regular vLLM with the Paiton plugin and our own GPU kernels, behind an OpenAI-compatible
 API. Image, video and 3D models come with an API, a command-line tool or a ComfyUI workflow. Each model has a
@@ -13,8 +14,30 @@ Docker launcher.
 [![License: Apache-2.0](https://img.shields.io/badge/plugin-Apache--2.0-blue)](LICENSE)
 [![Weights on Hugging Face](https://img.shields.io/badge/weights-Hugging%20Face-yellow)](https://huggingface.co/EliovpAI)
 
-[How much faster](#how-much-faster) · [Pick a model](#start-here) · [Quick start](#quick-start) ·
-[All models](#models) · [Requirements](#requirements) · [Documentation](#documentation) · [Support](#support)
+[New: Qwen4-35B-A3B](#new-qwen4-35b-a3b) · [How much faster](#how-much-faster) · [Pick a model](#start-here) ·
+[Quick start](#quick-start) · [All models](#models) · [Requirements](#requirements) · [Documentation](#documentation) ·
+[Support](#support)
+
+## New: Qwen4-35B-A3B
+
+Qwen4-35B-A3B now runs on one R9700 with 3-bit or 4-bit weights. One image holds both weight sets and our drafter,
+which is on by default. The 3-bit set is faster and takes longer prompts; the 4-bit set is closer to the 16-bit model.
+
+```bash
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
+```
+
+| One R9700, 300 W | 3-bit | 4-bit |
+| --- | --- | --- |
+| Decode, 1 / 8 requests (total for 8) | 284.9 / 668.6 tok/s | 230.0 / 618.8 tok/s |
+| Prompt reading, 23,560-token prompt | 8,797 tok/s | 8,813 tok/s |
+| Context per request | 499,712 tokens | 262,144 tokens |
+
+[Model guide](models/Qwen4-35B-A3B/README.md) ·
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261205-r1) ·
+[3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
+[4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4)
 
 ## How much faster
 
@@ -43,11 +66,11 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
+| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 284.9 tok/s, 499,712 tokens per request |
+| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 230.0 tok/s, 262,144 tokens per request |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
-| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 284.9 tok/s, 499,712 tokens per request |
-| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 230.0 tok/s, 262,144 tokens per request |
 | 1x R9700 | Chat, tools and images with reasoning, the model's own output | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | 1,048,576 tokens per request; 97 to 106 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 161.3 tok/s greedy on 1,024-token prompts (`vllm bench serve`); published weights unchanged |
 | 1x R9700 | Inkling 2 Mini for long prompts: documents, code bases, agents | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#8-bit-prompt-steps---fp8-prefill), `--fast --fp8-prefill` | prompts read at 5,891 to 9,206 tok/s (8K to 128K tokens), 762,496 tokens per request; output close to the default, not the same |
 | 1x R9700 | Inkling 2 Mini for interactive chat and coding, fastest replies | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#super-fast-3-bit-image), `--w3` | 153 to 180 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 1,048,576 tokens per request; 3-bit experts, output close to the default |
