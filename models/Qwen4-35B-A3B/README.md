@@ -69,6 +69,7 @@ The server takes text only. Image and video input are not part of this release.
 One R9700 at 300 W, BetterBench standard profile (temperature 0.7, top-p 0.95, top-k 20, unique prompts), fresh
 server per run, thinking off (the server default). The 1-request figure is the weighted decode speed over
 the benchmark's prompt categories; the 4- and 8-request figures are the total over all requests in flight.
+Every category, request count and prompt depth, with the raw results: [BENCHMARKS.md](BENCHMARKS.md).
 
 | | 3-bit | 4-bit |
 |---|---|---|
