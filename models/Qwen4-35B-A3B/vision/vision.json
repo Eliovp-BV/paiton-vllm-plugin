@@ -1,0 +1,28 @@
+{
+  "note": "--vision settings (container_entrypoint.py). Sizes measured on one R9700 at 300 W: see the model guide.",
+  "engine_args_drop": [
+    "--language-model-only"
+  ],
+  "engine_args_add": [
+    "--mm-encoder-attn-backend",
+    "TORCH_SDPA",
+    "--limit-mm-per-prompt",
+    "{\"image\": 8, \"video\": 0}",
+    "--mm-processor-cache-gb",
+    "1"
+  ],
+  "environment": {},
+  "plugins": [
+    "paiton_q4_vision"
+  ],
+  "max_pixels": 8294400,
+  "max_images_per_request": 8,
+  "per_weights": {
+    "3bit": {
+      "--max-model-len": 499712
+    },
+    "4bit": {
+      "--max-model-len": 262144
+    }
+  }
+}

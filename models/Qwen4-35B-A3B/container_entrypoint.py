@@ -2,7 +2,7 @@
 
 The defaults are the measured release mode: 3-bit weights, our drafter on, fp8 KV pages, a context of 499,712 tokens
 per request (262,144 with the 4-bit weights), up to 8 requests, thinking off unless a request turns it on. Options that change this are listed in --help;
-anything else is refused, because it was not measured.
+anything else is refused, because it was not measured. --vision (opt-in) adds image input; see vision/vision.json.
 """
 import argparse
 import hashlib
@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 VIEW = Path('/models/view')  # the weight repo's config.json names this folder (quantization_config.view_dir)
 READY = Path('/tmp/paiton-ready')
+VISION = HERE / 'vision'  # --vision: settings (vision.json) and the image processor files the weight repos do not carry
 SEED = '/opt/paiton/cache-seed'  # compile caches of the default commands, one folder per weight set
 FILLER = 'The quick brown fox jumps over the lazy dog while the river runs past the old mill. '
 
@@ -73,7 +74,7 @@ def fetch(spec, cache, offline):
                                   local_files_only=offline, max_workers=4))
 
 
-def build_view(repo):
+def build_view(repo, vision=False):
     """The runtime reads one flat folder (FORMAT.md section 1): link the repository files under the served names."""
     view_dir = json.loads((repo / 'config.json').read_text()).get('quantization_config', {}).get('view_dir')
     if view_dir != str(VIEW):
@@ -90,6 +91,9 @@ def build_view(repo):
         links[name] = name
     for name, rel in links.items():
         (VIEW / name).symlink_to(repo / rel)
+    if vision:
+        for name in ('preprocessor_config.json', 'video_preprocessor_config.json'):
+            (VIEW / name).symlink_to(VISION / name)
     (VIEW / 'w3rot-manifest.json').write_text('{"note": "marker only"}\n')
     return VIEW
 
@@ -120,7 +124,25 @@ def request(port, key, body):
         r.read()
 
 
-def warm_up(port, key, proc):
+def test_image(pixels):
+    """A PNG data URL of about `pixels` pixels (16:9, grey bars and a grid), made with the image's Pillow."""
+    import base64
+    import io
+    from PIL import Image, ImageDraw
+    w = int((pixels * 16 / 9) ** 0.5) // 32 * 32
+    h = pixels // w // 32 * 32
+    img = Image.new('RGB', (w, h), (250, 250, 250))
+    draw = ImageDraw.Draw(img)
+    for x in range(0, w, 64):
+        draw.line([(x, 0), (x, h)], fill=(200, 200, 200))
+    for i, y in enumerate(range(16, h, 48)):
+        draw.rectangle([16, y, 16 + (i * 97) % (w - 32), y + 24], fill=(40 + i * 13 % 200, 90, 160))
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+
+
+def warm_up(port, key, proc, vision_pixels=0):
     """Every request count from 1 to 8, greedy and sampled, plus one prompt longer than a prefill chunk, so the first
     real requests at any count do not wait for kernels that are prepared at their first use."""
     while True:
@@ -143,6 +165,10 @@ def warm_up(port, key, proc):
     for mode in modes:
         request(port, key, {**base, **mode, 'max_tokens': 16,
                             'messages': [{'role': 'user', 'content': FILLER * 160 + 'Summarise this.'}]})
+    if vision_pixels:  # first image request at the cap and a small one: the tower's GEMM shapes are prepared at first use
+        for px in (vision_pixels, 256 * 256):
+            request(port, key, {**base, **modes[0], 'max_tokens': 8, 'messages': [{'role': 'user', 'content': [
+                {'type': 'image_url', 'image_url': {'url': test_image(px)}}, {'type': 'text', 'text': 'Describe this.'}]}]})
     print(f'Paiton warm-up: {time.time() - t0:.0f} s', flush=True)
 
 
@@ -172,10 +198,25 @@ def main():
     ap.add_argument('--host', default='0.0.0.0', help='address the API listens on inside the container')
     ap.add_argument('--port', type=bounded('--port', 1, 65535), default=8000, help='API port (default 8000)')
     ap.add_argument('--api-key', help='require this key on API requests')
+    vis = json.loads((VISION / 'vision.json').read_text())
+    ap.add_argument('--vision', action='store_true',
+                    help='opt-in image input (OpenAI image_url content): the vision tower is loaded and its memory comes from '
+                         'the KV pool; up to %d images per request, no video; context with --vision: ' % vis['max_images_per_request'] +
+                         ', '.join(f"{v['--max-model-len']:,} with {w}" for w, v in sorted(vis['per_weights'].items())))
+    ap.add_argument('--vision-max-pixels', type=bounded('--vision-max-pixels', 65536, vis['max_pixels']),
+                    help=f"largest image after resizing, in pixels (default and maximum {vis['max_pixels']:,} = 3840x2160); "
+                         'larger images are scaled down, a lower value saves time and memory per image')
     ap.add_argument('--no-warm-up', action='store_true',
                     help='report ready without the start-up requests (the first requests at each count are then slower)')
     ap.add_argument('--dry-run', action='store_true', help='print the settings and the vLLM command, start nothing')
     a = ap.parse_args()
+    if a.vision_max_pixels and not a.vision:
+        ap.error('--vision-max-pixels needs --vision')
+    if a.vision:  # the vision tower's memory comes from the KV pool: a smaller context limit where it does not fit
+        limits[a.weights] = min(limits[a.weights], vis['per_weights'][a.weights]['--max-model-len'])
+        for v in kv_limits.values():
+            if a.weights in v:
+                v[a.weights] = min(v[a.weights], limits[a.weights])
     if a.max_model_len is None:  # 16-bit KV pages hold about half: their own default; an explicit value always wins
         a.max_model_len = kv_limits.get(a.kv, {}).get(a.weights, limits[a.weights])
     elif a.max_model_len > limits[a.weights]:
@@ -191,12 +232,19 @@ def main():
         if a.download_only:
             print('Weights downloaded and checked.', flush=True)
             return
-    view = build_view(repo) if repo is not None and not a.dry_run else VIEW
+    view = build_view(repo, a.vision) if repo is not None and not a.dry_run else VIEW
 
     args = list(profile['arguments'])
     for flag, value in (*profile['per_weights'][a.weights].items(),  # draft count and context are tuned per weight set
                         ('--max-model-len', a.max_model_len), ('--max-num-seqs', a.max_num_seqs)):
         args[args.index(flag) + 1] = str(value)
+    pixels = a.vision_max_pixels or vis['max_pixels']
+    if a.vision:
+        args = [x for x in args if x not in vis['engine_args_drop']] + vis['engine_args_add']
+        args += ['--mm-processor-kwargs', json.dumps({'max_pixels': pixels})]
+        for flag, value in vis['per_weights'][a.weights].items():
+            if flag != '--max-model-len':
+                args[args.index(flag) + 1] = str(value)
     if a.thinking == 'off':
         args += ['--default-chat-template-kwargs', json.dumps({'enable_thinking': False})]
     args += ['--host', a.host, '--port', str(a.port)]
@@ -204,10 +252,14 @@ def main():
         args += ['--api-key', a.api_key]
     env = dict(os.environ, **profile['environment'], **profile['kv_modes'][a.kv],
                **runtime_cache(a.cache, a.weights, a.kv, profile['kv_default'], a.dry_run))
+    if a.vision:  # the plugin that keeps the vision tower native, and the pixel cap in every server process
+        env.update(vis['environment'], PAITON_FN_VISION_MAX_PIXELS=str(pixels),
+                   VLLM_PLUGINS=','.join([env['VLLM_PLUGINS'], *vis['plugins']]))
     env.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
     command = ['vllm', 'serve', str(view), *args]
     settings = {'weights': a.weights, 'kv': a.kv, 'max_model_len': a.max_model_len,
-                'max_num_seqs': a.max_num_seqs, 'thinking_default': a.thinking, 'drafter': 'Paiton-Q4-35B-Draft'}
+                'max_num_seqs': a.max_num_seqs, 'thinking_default': a.thinking, 'drafter': 'Paiton-Q4-35B-Draft',
+                'vision': {'max_pixels': pixels, 'max_images_per_request': vis['max_images_per_request']} if a.vision else False}
     print('Paiton Qwen4-35B-A3B release settings: ' + json.dumps(settings), flush=True)
     if a.dry_run:
         print(shlex.join(command))
@@ -217,7 +269,7 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda s, _f: proc.send_signal(s))
     if not a.no_warm_up:
-        warm_up(a.port, a.api_key, proc)
+        warm_up(a.port, a.api_key, proc, pixels if a.vision else 0)
     READY.write_text(str(a.port))
     print(f'Paiton Qwen4-35B-A3B: ready on port {a.port}', flush=True)
     return proc.wait()
