@@ -4,12 +4,15 @@
 vLLM 0.29's Qwen3-VL vision tower runs three Triton kernels on RDNA4 by default: the attention (flash_attn's Triton-AMD
 backend), the rotary embedding (flash_attn.ops.triton.rotary) and the position-embedding interpolation
 (qwen3_vl.triton_pos_embed_interpolate). With this plugin loaded (`paiton_q4_vision` in VLLM_PLUGINS, set by the
-entrypoint only with --vision) and the server started with `--mm-encoder-attn-backend TORCH_SDPA`:
-  * attention: the native HIP head-dim-72 kernel (libq4vit_h72.so, the 27B release's attn_vit_h72_bf16), one varlen
-    launch per layer over all images of the batch; anything it does not cover (other head sizes, GQA, fp16, no
-    cu_seqlens) stays on vLLM's torch SDPA path;
-  * rotary and position embedding: vLLM's own non-Triton implementations (forward_native, pos_embed_interpolate_native).
-Without --vision the plugin is not loaded and nothing here runs.
+entrypoint only with --vision) and the server started with `--mm-encoder-attn-backend TORCH_SDPA`, all three run in
+native HIP from libq4vit_h72.so:
+  * attention: the 27B release's head-dim-72 kernel (attn_vit_h72_bf16), one varlen launch per layer over all images
+    of the batch;
+  * rotary: q4vit_rotary_neox_bf16 (fp32 math, one rounding, as the Triton kernel);
+  * position embedding: q4vit_pos_embed_bf16 (the Triton kernel's bilinear weights and spatial-merge order).
+Shapes or dtypes these do not cover fall back to vLLM's torch code (SDPA, forward_native, pos_embed_interpolate_native),
+never to Triton. vLLM's torch fallbacks for rotary and position embedding also hold about 0.9 GiB more at the
+profile run of a 4K image, which the context limit cannot spare. Without --vision the plugin is not loaded.
 """
 
 import ctypes
@@ -30,6 +33,12 @@ def lib():
         f = _lib.pdk_attn_vit_h72_bf16
         f.restype = ctypes.c_int
         f.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_int] * 4 + [ctypes.c_float, ctypes.c_void_p]
+        f = _lib.q4vit_rotary_neox_bf16
+        f.restype = ctypes.c_int
+        f.argtypes = [ctypes.c_void_p] * 4 + [ctypes.c_longlong] + [ctypes.c_int] * 3 + [ctypes.c_void_p]
+        f = _lib.q4vit_pos_embed_bf16
+        f.restype = ctypes.c_int
+        f.argtypes = [ctypes.c_void_p] * 2 + [ctypes.c_int] * 5 + [ctypes.c_void_p]
     return _lib
 
 
@@ -48,6 +57,33 @@ def attn_vit(q, k, v, cu_seqlens, max_seqlen, scale):
     if rc:
         raise RuntimeError(f"attn_vit_h72_bf16 returned {rc}")
     return out.view(shape)
+
+
+def _stream():
+    import torch
+    return ctypes.c_void_p(torch.cuda.current_stream().cuda_stream)
+
+
+def rotary(x, cos, sin):
+    """x: [..., seq, heads, head_dim] bf16 contiguous; cos, sin: [seq, head_dim // 2] bf16. Neox halves."""
+    import torch
+    out = torch.empty_like(x)
+    rc = lib().q4vit_rotary_neox_bf16(x.data_ptr(), cos.data_ptr(), sin.data_ptr(), out.data_ptr(),
+                                      x.numel() // (x.shape[-2] * x.shape[-1]), x.shape[-2], x.shape[-1], cos.shape[0], _stream())
+    if rc:
+        raise RuntimeError(f"q4vit_rotary_neox_bf16 returned {rc}")
+    return out
+
+
+def pos_embed(embed_weight, t, h, w, num_grid_per_side, m_size, dtype):
+    """(t * h * w, hidden) bf16, the frames repeated (images: t = 1)."""
+    import torch
+    hidden = embed_weight.shape[1]
+    out = torch.empty(h * w, hidden, device=embed_weight.device, dtype=dtype)
+    rc = lib().q4vit_pos_embed_bf16(embed_weight.data_ptr(), out.data_ptr(), h, w, num_grid_per_side, m_size, hidden, _stream())
+    if rc:
+        raise RuntimeError(f"q4vit_pos_embed_bf16 returned {rc}")
+    return out if t == 1 else out.repeat(t, 1)
 
 
 def install() -> list[str]:
@@ -80,10 +116,32 @@ def install() -> list[str]:
         cls.forward_cuda = forward_cuda
         lib()  # fail at start-up, not at the first image
         done.append("attention: native attn_vit_h72_bf16")
-    ApplyRotaryEmb.forward_hip = ApplyRotaryEmb.forward_native
-    done.append("rotary: forward_native")
-    qwen3_vl.HAS_TRITON = False
-    done.append("pos-embed: pos_embed_interpolate_native")
+    if not getattr(ApplyRotaryEmb.forward_hip, "_paiton_q4", False):
+        native_rot = ApplyRotaryEmb.forward_native
+
+        def forward_hip(self, x, cos, sin):
+            if (self.is_neox_style and x.dtype == torch.bfloat16 and cos.dtype == torch.bfloat16 and sin.dtype == torch.bfloat16
+                    and x.is_contiguous() and cos.is_contiguous() and sin.is_contiguous() and x.dim() in (3, 4)
+                    and cos.dim() == 2 and cos.shape == sin.shape and x.shape[-3] == cos.shape[0]
+                    and x.shape[-1] == 2 * cos.shape[1]):
+                return rotary(x, cos, sin)
+            return native_rot(self, x, cos, sin)
+
+        forward_hip._paiton_q4 = True
+        ApplyRotaryEmb.forward_hip = forward_hip
+        done.append("rotary: native q4vit_rotary_neox_bf16")
+    if not getattr(qwen3_vl.pos_embed_interpolate_native, "_paiton_q4", False):
+        native_pe = qwen3_vl.pos_embed_interpolate_native
+
+        def interpolate(embed_weight, t, h, w, num_grid_per_side, m_size, dtype):
+            if embed_weight.dtype == torch.bfloat16 and dtype == torch.bfloat16 and embed_weight.is_contiguous():
+                return pos_embed(embed_weight, t, h, w, num_grid_per_side, m_size, dtype)
+            return native_pe(embed_weight, t, h, w, num_grid_per_side, m_size, dtype)
+
+        interpolate._paiton_q4 = True
+        qwen3_vl.HAS_TRITON = False  # fast_pos_embed_interpolate then calls the module's pos_embed_interpolate_native
+        qwen3_vl.pos_embed_interpolate_native = interpolate
+        done.append("pos-embed: native q4vit_pos_embed_bf16")
     return done
 
 
