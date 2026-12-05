@@ -46,6 +46,8 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
+| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 284.9 tok/s, 499,712 tokens per request |
+| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 230.0 tok/s, 262,144 tokens per request |
 | 1x R9700 | Chat, tools and images with reasoning, the model's own output | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | 1,048,576 tokens per request; 97 to 106 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 161.3 tok/s greedy on 1,024-token prompts (`vllm bench serve`); published weights unchanged |
 | 1x R9700 | Inkling 2 Mini for long prompts: documents, code bases, agents | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#8-bit-prompt-steps---fp8-prefill), `--fast --fp8-prefill` | prompts read at 5,891 to 9,206 tok/s (8K to 128K tokens), 762,496 tokens per request; output close to the default, not the same |
 | 1x R9700 | Inkling 2 Mini for interactive chat and coding, fastest replies | [Inkling 2 Mini](models/Inkling-2-Mini/README.md#super-fast-3-bit-image), `--w3` | 153 to 180 tok/s at temperature 1.0 (LocalMaxxing matrix, one request), 1,048,576 tokens per request; 3-bit experts, output close to the default |
@@ -73,7 +75,12 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 3 December, Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
+**Latest release:** 5 December, Qwen4-35B-A3B on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261205-r1): 3-bit and 4-bit weights in one
+image with our drafter, 284.9 tok/s for one request and 668.6 for eight on the 3-bit, up to 499,712 tokens per
+request. [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261205-r1) ·
+[Model guide](models/Qwen4-35B-A3B/README.md).
+
+Before that, on 3 December: Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
 speed: 252.6 tok/s for one request instead of 215.4; hosts below 120 GB keep speculative decoding with it). Also on
 3 December: Qwen3.8 27B image r8 (new 3-bit weights closer to the 16-bit model, faster first token in long
 conversations) and Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the default drafter on).
@@ -189,6 +196,7 @@ These models provide an OpenAI-compatible API through vLLM.
 
 | Model and guide | Main use | Benchmarks |
 | --- | --- | --- |
+| [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Chat, coding and tools on a single R9700; 3-bit or 4-bit weights with our drafter, up to 499,712 tokens per request | [Results](models/Qwen4-35B-A3B/README.md#speed) |
 | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md) | Chat and coding on a single R9700; accuracy, speed and long-conversation profiles | [Results](models/Qwen3.8-MXFP4-DFlash2/README.md#benchmarks) |
 | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md) | Chat and coding on two R9700s; 3-bit or 4-bit, with optional image input on supported 4-bit profiles | [Results](models/Qwen3.8-Flash-Next/BENCHMARKS.md) |
 | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | Chat, coding, tools and image input on an R9700, 1,048,576 tokens per request, speculative decoding, an opt-in fast mode and a 3-bit image; the default image also runs on 16 GB RX 9070 XT and RX 9070 cards | [Results](models/Inkling-2-Mini/BENCHMARKS.md) |
