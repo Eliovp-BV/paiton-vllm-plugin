@@ -27,5 +27,47 @@ class VramCap(unittest.TestCase):
         self.assertEqual(cap.launcher_fraction(), 0.95)
 
 
+class PromptLogprobRows(unittest.TestCase):
+    def test_slices_match_one_call(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('torch not installed')
+        import types
+        calls = []
+
+        def original(ids, hs, logits_fn, k, mode='raw_logprobs'):
+            calls.append(ids.shape[0])
+            logits = logits_fn(hs)
+            top = torch.topk(logits, k, dim=-1)
+            return ids.unsqueeze(-1), top.values, (logits > logits.gather(-1, ids.unsqueeze(-1))).sum(-1)
+
+        mod = types.SimpleNamespace(compute_prompt_logprobs_with_chunking=original)
+        os.environ['PAITON_PROMPT_LOGPROB_ROWS'] = '4'
+        try:
+            cap.install_prompt_logprob_rows(mod)
+            cap.install_prompt_logprob_rows(mod)  # second install is a no-op
+        finally:
+            del os.environ['PAITON_PROMPT_LOGPROB_ROWS']
+        w = torch.randint(-3, 4, (8, 16)).float()  # small integers: exact sums, so only the slicing is tested
+        ids, hs = torch.randint(0, 16, (10,)), torch.randint(-3, 4, (10, 8)).float()
+        got = mod.compute_prompt_logprobs_with_chunking(ids, hs, lambda h: h @ w, 3)
+        calls.clear()
+        want = original(ids, hs, lambda h: h @ w, 3)
+        for g, x in zip(got, want):
+            self.assertTrue(torch.equal(g, x))
+        self.assertEqual(mod.compute_prompt_logprobs_with_chunking._paiton_rows, 4)
+
+    def test_off(self):
+        import types
+        mod = types.SimpleNamespace(compute_prompt_logprobs_with_chunking=print)
+        os.environ['PAITON_PROMPT_LOGPROB_ROWS'] = '0'
+        try:
+            cap.install_prompt_logprob_rows(mod)
+        finally:
+            del os.environ['PAITON_PROMPT_LOGPROB_ROWS']
+        self.assertIs(mod.compute_prompt_logprobs_with_chunking, print)
+
+
 if __name__ == '__main__':
     unittest.main()

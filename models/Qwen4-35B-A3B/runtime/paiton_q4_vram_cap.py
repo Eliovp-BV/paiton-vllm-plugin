@@ -99,6 +99,46 @@ def install() -> None:
     Worker.compile_or_warm_up_model = compile_or_warm_up_model
 
 
+def prompt_logprob_rows() -> int:
+    """Rows of prompt logits computed at once for prompt_logprobs (0 = vLLM's own 1,024)."""
+    return int(os.environ.get("PAITON_PROMPT_LOGPROB_ROWS", "256"))
+
+
+def install_prompt_logprob_rows(module=None) -> None:
+    """Compute prompt_logprobs in slices of prompt_logprob_rows() rows.
+
+    vLLM 0.29 builds the fp32 logits of 1,024 prompt rows at once (about 0.95 GiB with this vocabulary) and the head
+    adds a 512-row part on top. That does not fit in the headroom left after the allocator cap, so a prompt_logprobs
+    request of a few thousand tokens stopped the server (r1, r2). Each slice calls vLLM's own function, so the
+    results per row are the same; 256 rows need about 0.24 GiB."""
+    rows = prompt_logprob_rows()
+    if rows <= 0:
+        return
+    if module is None:
+        try:
+            from vllm.v1.worker.gpu.sample import prompt_logprob as module
+        except ImportError:
+            return
+    original = module.compute_prompt_logprobs_with_chunking
+    if getattr(original, "_paiton_rows", 0):
+        return
+
+    def compute_prompt_logprobs_with_chunking(prompt_token_ids, prompt_hidden_states, logits_fn, num_prompt_logprobs,
+                                              logprobs_mode="raw_logprobs"):
+        n = prompt_token_ids.shape[0]
+        if n <= rows:
+            return original(prompt_token_ids, prompt_hidden_states, logits_fn, num_prompt_logprobs, logprobs_mode)
+        import torch
+        parts = [original(prompt_token_ids[a:a + rows], prompt_hidden_states[a:a + rows], logits_fn,
+                          num_prompt_logprobs, logprobs_mode) for a in range(0, n, rows)]
+        return tuple(torch.cat(x, dim=0) for x in zip(*parts))
+
+    compute_prompt_logprobs_with_chunking._paiton_rows = rows
+    module.compute_prompt_logprobs_with_chunking = compute_prompt_logprobs_with_chunking
+
+
 def register() -> None:
-    """vLLM general-plugin entry point: runs in every vLLM process; only the GPU worker's warm-up is patched."""
+    """vLLM general-plugin entry point: runs in every vLLM process; patches the GPU worker's warm-up and the prompt
+    logprobs slices."""
     install()
+    install_prompt_logprob_rows()
