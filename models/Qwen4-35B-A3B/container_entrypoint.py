@@ -241,7 +241,8 @@ def main():
     view = build_view(repo, a.vision) if repo is not None and not a.dry_run else VIEW
 
     args = list(profile['arguments'])
-    for flag, value in (*profile['per_weights'][a.weights].items(),  # draft count and context are tuned per weight set
+    pw = {k: v for k, v in profile['per_weights'][a.weights].items() if k != 'env'}
+    for flag, value in (*pw.items(),  # draft count and context are tuned per weight set
                         ('--max-model-len', a.max_model_len), ('--max-num-seqs', a.max_num_seqs)):
         args[args.index(flag) + 1] = str(value)
     pixels = a.vision_max_pixels or vis['max_pixels']
@@ -257,6 +258,7 @@ def main():
     if a.api_key:
         args += ['--api-key', a.api_key]
     env = dict(os.environ, **profile['environment'], **profile['kv_modes'][a.kv],
+               **profile['per_weights'][a.weights].get('env', {}),
                **runtime_cache(a.cache, a.weights, a.kv, profile['kv_default'], a.dry_run))
     if a.vision:  # the plugin that keeps the vision tower native, and the pixel cap in every server process
         env.update(vis['environment'], PAITON_FN_VISION_MAX_PIXELS=str(pixels),
