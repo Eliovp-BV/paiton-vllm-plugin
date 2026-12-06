@@ -3,14 +3,15 @@
 #   bash run-qwen4-35b.sh [--gpu N] [--cache DIR] [--port P] [--image REF] [--dry-run] [entrypoint options]
 # Entrypoint options (see --help): --weights 3bit|4bit, --kv fp8|bf16, --max-model-len N, --max-num-seqs N,
 # --thinking off|on, --api-key KEY, --weights-dir DIR (a folder you downloaded yourself, mounted read-only).
+# --dry-run prints the docker command and starts nothing.
 # --gpu N picks the N-th R9700 (0 = the first by PCI address); the card is found by its PCI ids, not a fixed name.
 set -euo pipefail
-IMAGE=${PAITON_Q4_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261205-r1}
+IMAGE=${PAITON_Q4_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261206-r2}
 GPU=0 CACHE=${HOME}/paiton-models/qwen4-35b PORT=8000 DRY=0 ARGS=() MOUNTS=()
 while (($#)); do
   case $1 in
     --gpu) GPU=$2; shift 2;; --cache) CACHE=$2; shift 2;; --port) PORT=$2; shift 2;;
-    --image) IMAGE=$2; shift 2;; --dry-run) DRY=1; ARGS+=(--dry-run); shift;;
+    --image) IMAGE=$2; shift 2;; --dry-run) DRY=1; shift;;
     --weights-dir) MOUNTS+=(-v "$(realpath "$2"):/weights:ro"); ARGS+=(--weights-dir /weights); shift 2;;
     *) ARGS+=("$1"); shift;;
   esac
@@ -26,12 +27,12 @@ done
 mapfile -t cards < <(printf '%s\n' "${cards[@]}" | sort)
 ((GPU < ${#cards[@]})) || { echo "--gpu $GPU: only ${#cards[@]} R9700 found" >&2; exit 1; }
 RENDER=${cards[$GPU]#* }
-mkdir -p "$CACHE"
 
 TTY=(); [[ -t 0 ]] && TTY=(-it)
 CMD=(docker run --rm "${TTY[@]}" --name "paiton-qwen4-35b-$PORT" --device /dev/kfd --device "$RENDER"
   --group-add "$(stat -c %g /dev/kfd)" --group-add "$(stat -c %g "$RENDER")" --ipc host
   -p "$PORT:8000" -v "$CACHE:/models/cache" "${MOUNTS[@]}" "$IMAGE" "${ARGS[@]}")
 echo "GPU: ${cards[$GPU]}"
-if ((DRY)); then printf '%q ' "${CMD[@]}"; echo; fi
+if ((DRY)); then printf '%q ' "${CMD[@]}"; echo; exit 0; fi  # dry run: print the command, start no container
+mkdir -p "$CACHE"
 exec "${CMD[@]}"
