@@ -22,7 +22,7 @@
       "--max-model-len": 499712
     },
     "4bit": {
-      "--max-model-len": 258048
+      "--max-model-len": 262144
     }
   }
 }
