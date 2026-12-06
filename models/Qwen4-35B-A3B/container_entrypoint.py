@@ -142,17 +142,21 @@ def test_image(pixels):
     return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
 
 
-def warm_up(port, key, proc, vision_pixels=0):
-    """Every request count from 1 to 8, greedy and sampled, plus one prompt longer than a prefill chunk, so the first
-    real requests at any count do not wait for kernels that are prepared at their first use."""
+def wait_health(port, proc):
+    """Until vLLM answers /health (or exits)."""
     while True:
         if proc.poll() is not None:
             raise SystemExit(proc.returncode)
         try:
             urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=2)
-            break
+            return
         except OSError:
             time.sleep(2)
+
+
+def warm_up(port, key, proc, vision_pixels=0):
+    """Every request count from 1 to 8, greedy and sampled, plus one prompt longer than a prefill chunk, so the first
+    real requests at any count do not wait for kernels that are prepared at their first use."""
     t0 = time.time()
     base = {'model': 'qwen4', 'max_tokens': 48, 'ignore_eos': True}
     modes = ({'temperature': 0}, {'temperature': 0.7, 'top_p': 0.95, 'top_k': 20})
@@ -270,6 +274,7 @@ def main():
     proc = subprocess.Popen(command, env=env)
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda s, _f: proc.send_signal(s))
+    wait_health(a.port, proc)  # ready only once the server answers, with or without the warm-up
     if not a.no_warm_up:
         warm_up(a.port, a.api_key, proc, pixels if a.vision else 0)
     READY.write_text(str(a.port))
