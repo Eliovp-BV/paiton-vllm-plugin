@@ -98,19 +98,51 @@ def build_view(repo, vision=False):
     return VIEW
 
 
+def _read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def seed_id(root, weights):
+    """Id of one weight set's shipped seed: a hash of its MANIFEST.sha256 lines (None without a manifest)."""
+    manifest = Path(root) / 'MANIFEST.sha256'
+    if not manifest.is_file():
+        return None
+    lines = [x for x in manifest.read_text().splitlines() if x.split('  ', 1)[-1].startswith(f'{weights}/')]
+    return hashlib.sha256('\n'.join(lines).encode()).hexdigest()[:16] if lines else None
+
+
 def runtime_cache(cache, weights, kv, default_kv, dry_run):
     """One compile-cache folder per weight set and KV format: the KV format is not part of vLLM's cache key. A new
     folder for the default KV format starts as a copy of the shipped seed (copy, then rename, so a second process sees
-    nothing or all of it); an existing folder is never touched. PAITON_CACHE_SEED=off starts it empty."""
+    nothing or all of it). A folder seeded by another image (an r1 folder after an upgrade, which would compile again
+    and start with a smaller KV cache) is replaced by this image's seed; any other existing folder is not touched.
+    Only this compile-cache folder changes: weights and other files in the cache folder stay. PAITON_CACHE_SEED=off
+    starts a new folder empty and never replaces one."""
     folder = cache / 'runtime' / f'{weights}-{kv}'
-    seed = Path(os.environ.get('PAITON_CACHE_SEED', SEED)) / weights
+    root = Path(os.environ.get('PAITON_CACHE_SEED', SEED))
+    seed = root / weights
+    use_seed = kv == default_kv and os.environ.get('PAITON_CACHE_SEED') != 'off' and seed.is_dir()
+    sid = seed_id(root, weights) if use_seed else None
     state = 'warm' if folder.exists() else 'empty'
-    if state == 'empty' and kv == default_kv and os.environ.get('PAITON_CACHE_SEED') != 'off' and seed.is_dir():
+    if state == 'empty' and use_seed:
         state = 'seeded'
-        if not dry_run:
-            tmp = folder.with_name(f'{folder.name}.seed.{os.getpid()}')
-            shutil.copytree(seed, tmp, symlinks=True)
-            (tmp / '.paiton-seed').write_text(f'{seed}\n')
+    elif state == 'warm' and sid and _read(folder / '.paiton-seed-id') != sid:
+        state = 'reseeded'
+    if state in ('seeded', 'reseeded') and not dry_run:
+        tmp = folder.with_name(f'{folder.name}.seed.{os.getpid()}')
+        shutil.copytree(seed, tmp, symlinks=True)
+        (tmp / '.paiton-seed').write_text(f'{seed}\n')
+        if sid:
+            (tmp / '.paiton-seed-id').write_text(f'{sid}\n')
+        if state == 'reseeded':
+            old = folder.with_name(f'{folder.name}.old.{os.getpid()}')
+            folder.rename(old)
+            tmp.rename(folder)
+            shutil.rmtree(old, ignore_errors=True)
+        else:
             tmp.rename(folder)
     print(f'[paiton.cache] {folder}: {state}', flush=True)
     return {'XDG_CACHE_HOME': str(folder), 'VLLM_CACHE_ROOT': str(folder / 'vllm'), 'TRITON_CACHE_DIR': str(folder / 'triton'),
