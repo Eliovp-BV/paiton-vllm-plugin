@@ -1,18 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Image input for Qwen4-35B-A3B (opt-in `--vision`): keeps the vision tower off Triton on gfx1201.
+"""Image input for Qwen4-35B-A3B (opt-in `--vision`): native HIP kernels for the vision tower on gfx1201.
 
-vLLM 0.29's Qwen3-VL vision tower runs three Triton kernels on RDNA4 by default: the attention (flash_attn's Triton-AMD
-backend), the rotary embedding (flash_attn.ops.triton.rotary) and the position-embedding interpolation
-(qwen3_vl.triton_pos_embed_interpolate). With this plugin loaded (`paiton_q4_vision` in VLLM_PLUGINS, set by the
-entrypoint only with --vision) and the server started with `--mm-encoder-attn-backend TORCH_SDPA`, all three run in
-native HIP from libq4vit_h72.so:
+With this plugin loaded (`paiton_q4_vision` in VLLM_PLUGINS, set by the entrypoint only with --vision) and the server
+started with `--mm-encoder-attn-backend TORCH_SDPA`, three parts of vLLM 0.29's Qwen3-VL vision tower run from
+libq4vit_h72.so instead of vLLM's default RDNA4 kernels:
   * attention: the 27B release's head-dim-72 kernel (attn_vit_h72_bf16), one varlen launch per layer over all images
     of the batch;
-  * rotary: q4vit_rotary_neox_bf16 (fp32 math, one rounding, as the Triton kernel);
-  * position embedding: q4vit_pos_embed_bf16 (the Triton kernel's bilinear weights and spatial-merge order).
-Shapes or dtypes these do not cover fall back to vLLM's torch code (SDPA, forward_native, pos_embed_interpolate_native),
-never to Triton. vLLM's torch fallbacks for rotary and position embedding also hold about 0.9 GiB more at the
-profile run of a 4K image, which the context limit cannot spare. Without --vision the plugin is not loaded.
+  * rotary: q4vit_rotary_neox_bf16 (fp32 math, one rounding, as vLLM's default kernel);
+  * position embedding: q4vit_pos_embed_bf16 (vLLM's bilinear weights and spatial-merge order).
+Shapes or dtypes these do not cover fall back to vLLM's torch code (SDPA, forward_native, pos_embed_interpolate_native).
+vLLM's torch fallbacks for rotary and position embedding also hold about 0.9 GiB more at the profile run of a 4K image,
+which the context limit cannot spare. Without --vision the plugin is not loaded.
 """
 
 import ctypes
