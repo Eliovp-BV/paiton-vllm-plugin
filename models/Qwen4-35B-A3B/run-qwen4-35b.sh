@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Start Qwen4-35B-A3B on one AMD Radeon AI PRO R9700.
 #   bash run-qwen4-35b.sh [--gpu N] [--cache DIR] [--port P] [--image REF] [--dry-run] [entrypoint options]
-# Entrypoint options (see --help): --weights 3bit|4bit, --kv fp8|bf16, --max-model-len N, --max-num-seqs N,
-# --thinking off|on, --api-key KEY, --weights-dir DIR (a folder you downloaded yourself, mounted read-only).
+# Entrypoint options (see --help): --weights 3bit|4bit|3bit-lowrefusal|4bit-lowrefusal, --kv fp8|bf16,
+# --max-model-len N, --max-num-seqs N, --thinking off|on, --api-key KEY,
+# --weights-dir DIR (a folder you downloaded yourself, mounted read-only).
 # --dry-run prints the docker command and starts nothing.
 # --gpu N picks the N-th R9700 (0 = the first by PCI address); the card is found by its PCI ids, not a fixed name.
 set -euo pipefail

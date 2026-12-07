@@ -212,7 +212,8 @@ def main():
     profile = json.loads((HERE / 'engine-profile.json').read_text())
     locks = json.loads((HERE / 'checkpoint.lock.json').read_text())['models']
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--weights', choices=sorted(locks), default='3bit', help='weight set (default 3bit)')
+    ap.add_argument('--weights', choices=sorted(locks), default='3bit',
+                    help='weight set (default 3bit; the -lowrefusal sets refuse fewer requests)')
     ap.add_argument('--weights-dir', type=Path, help='a downloaded copy of the weight repository (skips the download)')
     ap.add_argument('--cache', type=Path, default=Path('/models/cache'),
                     help='downloads, checksum record and compile caches (default /models/cache; mount a host folder)')
@@ -294,7 +295,9 @@ def main():
         args += ['--api-key', a.api_key]
     env = dict(os.environ, **profile['environment'], **profile['kv_modes'][a.kv],
                **profile['per_weights'][a.weights].get('env', {}),
-               **runtime_cache(a.cache, a.weights, a.kv, profile['kv_default'], a.dry_run))
+               # a set that runs another set's command (low-refusal) shares its compile cache: the seed embeds its folder path
+               **runtime_cache(a.cache, profile.get('cache_as', {}).get(a.weights, a.weights), a.kv, profile['kv_default'],
+                               a.dry_run))
     if a.vision:  # the plugin that keeps the vision tower native, and the pixel cap in every server process
         env.update(vis['environment'], PAITON_FN_VISION_MAX_PIXELS=str(pixels),
                    VLLM_PLUGINS=','.join([env['VLLM_PLUGINS'], *vis['plugins']]))
