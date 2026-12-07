@@ -1,0 +1,2 @@
+[vllm.general_plugins]
+paiton_q4_detok = paiton_q4_detok:register
