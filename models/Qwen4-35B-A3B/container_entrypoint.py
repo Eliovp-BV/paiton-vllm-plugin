@@ -68,10 +68,15 @@ def fetch(spec, cache, offline):
     if spec['revision'] == 'TBD':
         raise SystemExit('This build pins no weight revision: mount the weights and pass --weights-dir')
     from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import RepositoryNotFoundError, RevisionNotFoundError
     print(f"Downloading {spec['repository']} at {spec['revision']} (about 42-45 GB once)...", flush=True)
-    return Path(snapshot_download(repo_id=spec['repository'], revision=spec['revision'],
-                                  allow_patterns=list(spec['files']), cache_dir=str(cache / 'hub'),
-                                  local_files_only=offline, max_workers=4))
+    try:
+        return Path(snapshot_download(repo_id=spec['repository'], revision=spec['revision'],
+                                      allow_patterns=list(spec['files']), cache_dir=str(cache / 'hub'),
+                                      local_files_only=offline, max_workers=4))
+    except (RepositoryNotFoundError, RevisionNotFoundError):  # e.g. a weight set whose upload has not finished
+        raise SystemExit(f"{spec['repository']} is not on Hugging Face yet, or not public. "
+                         'Start with --weights 3bit or --weights 4bit, or try again later.')
 
 
 def build_view(repo, vision=False):
