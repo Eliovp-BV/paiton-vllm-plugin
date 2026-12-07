@@ -29,6 +29,10 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
 ```
 
+Two low-refusal weight sets run in the same image (`--weights 3bit-lowrefusal`, `--weights 4bit-lowrefusal`). They
+answer requests the original model refuses, including harmful ones; you are responsible for how you use them. See
+[Low-refusal weights](models/Qwen4-35B-A3B/README.md#low-refusal-weights).
+
 | One R9700, 300 W | 3-bit | 4-bit |
 | --- | --- | --- |
 | Decode, 1 / 8 requests (total for 8) | 333.6 / 677.7 tok/s | 310.1 / 614.3 tok/s |
@@ -38,7 +42,9 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1) ·
 [3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
-[4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4)
+[4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4) ·
+[3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) ·
+[4-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal)
 
 ## How much faster
 

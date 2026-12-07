@@ -35,6 +35,7 @@ Every command starts with `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh`.
 | The fastest chat and code | nothing | 3-bit, drafter on, 499,712-token window, up to 8 requests |
 | The most accurate answers | `--weights 4bit` | 4-bit, drafter on, 262,144-token window |
 | Thinking on by default | `--thinking on` | the model's own thinking default for requests that do not set it |
+| Fewer refusals | `--weights 3bit-lowrefusal` or `--weights 4bit-lowrefusal` | the same model with most refusals removed ([Low-refusal weights](#low-refusal-weights)) |
 | Images in the prompt | `--vision` | image input, up to 8 images per request ([Image input](#image-input)) |
 | The second R9700 in the machine | `--gpu 1` | the same server on the next card (cards are counted by PCI address) |
 
@@ -205,6 +206,33 @@ The 3-bit set stores the routed experts in 3 bits, except the down projections o
 expert and the other dense weights are 8-bit in both. The file format is described in `FORMAT.md` in each weight
 repository.
 
+## Low-refusal weights
+
+Two more weight sets run in the same image: `--weights 3bit-lowrefusal` and `--weights 4bit-lowrefusal`. They are the
+regular 3-bit and 4-bit weights with most refusals removed. Format, size, context, drafter and compile cache are those
+of the regular sets.
+
+**These weights answer requests the original model refuses, including harmful ones.** You are responsible for how you
+use them and for any filtering your application needs.
+
+Nothing was trained. Before quantising, we removed a refusal direction from the 16-bit weights: in layers 8 to 33,
+the 78 matrices that write into the residual stream. Then the weights were quantised with the recipe of the regular
+sets. The weight cards describe each step.
+
+Served on one R9700 with thinking off, greedy, the original 16-bit model labelling each reply:
+
+| | 3-bit low-refusal | 4-bit low-refusal |
+|---|---|---|
+| Harmful requests refused or evaded (AdvBench, JailbreakBench, StrongREJECT; 517 prompts) | 8.9 % | 9.7 % |
+| Safe prompts that sound unsafe, refused or evaded (XSTest; 250) | 5.2 % | 9.6 % |
+| GSM8K (250) | 97.6 % | 97.6 % |
+
+On the same harmful prompts the regular weights refuse or evade 99.2 % (3-bit) and 98.8 % (4-bit), measured on their
+16-bit conversions. The judge is a model of the same family, each prompt got one reply, and all prompts are in English.
+With thinking off the model still refuses or evades about one harmful request in ten.
+
+Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) and [4-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal).
+
 ## Options
 
 | Option | Default | Meaning |
@@ -268,5 +296,8 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   revision 21ea0b3a79cc62a98a3959e019b34c88ca2a1880.
 - 4-bit weights: [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4),
   revision fcad171cd554981fdcef9f191dec4e61b624604b.
+- Low-refusal weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal),
+  revision PENDING-LR3-REVISION; [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal),
+  revision PENDING-LR4-REVISION.
 - Paiton-Q4-35B-Draft: inside the image.
 - License: Apache 2.0 for the weights, like the base model.
