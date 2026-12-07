@@ -276,7 +276,10 @@ def main():
     pw = {k: v for k, v in profile['per_weights'][a.weights].items() if k != 'env'}
     for flag, value in (*pw.items(),  # draft count and context are tuned per weight set
                         ('--max-model-len', a.max_model_len), ('--max-num-seqs', a.max_num_seqs)):
-        args[args.index(flag) + 1] = str(value)
+        if flag in args:
+            args[args.index(flag) + 1] = str(value)
+        else:  # a flag only this weight set uses (4-bit --max-cudagraph-capture-size)
+            args += [flag, str(value)]
     pixels = a.vision_max_pixels or vis['max_pixels']
     if a.vision:
         args = [x for x in args if x not in vis['engine_args_drop']] + vis['engine_args_add']
