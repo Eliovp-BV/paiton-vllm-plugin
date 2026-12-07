@@ -290,7 +290,7 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 
 ## Files
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1` @ `sha256:05cef4a5a236f2902474403063efe1d8f830eaa925da687db64320d5fa9050e1`.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`.
   The r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stays available.
 - 3-bit weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4),
   revision 21ea0b3a79cc62a98a3959e019b34c88ca2a1880.

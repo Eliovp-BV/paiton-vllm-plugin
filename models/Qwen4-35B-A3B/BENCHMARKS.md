@@ -6,7 +6,7 @@ All numbers in this section come from the r2.1 release image on one AMD Radeon A
 7 December 2026. Each part ran on a fresh server started with the default settings (no flags) through
 `run-qwen4-35b.sh`; the image rows used `--vision`.
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1` @ `sha256:05cef4a5a236f2902474403063efe1d8f830eaa925da687db64320d5fa9050e1`
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`
 - Weights: the same revisions as r1 (below).
 - The 3-bit prefill rows were measured on a release candidate whose settings for those rows are the same as
   the release image's. The 4-bit image rows were measured on a candidate that drafted 3 tokens per step on 4-bit. The
