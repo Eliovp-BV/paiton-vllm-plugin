@@ -281,9 +281,9 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 
 ## Upcoming
 
+- Prefill above 11,000 tokens per second on one card (r2.1: 9,400 to 10,000, by prompt length), and faster decode.
 - An opt-in flag for contexts up to 1 million tokens on one card, with the KV cache of older tokens kept in host
   memory (RAM, later disk).
-- Faster decode and prefill.
 - More context per user.
 - Session hibernation: park a conversation and resume it later from RAM or NVMe.
 - Exact prefix caching, so a repeated prompt start is not processed again.
