@@ -31,8 +31,8 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
 
 | One R9700, 300 W | 3-bit | 4-bit |
 | --- | --- | --- |
-| Decode, 1 / 8 requests (total for 8) | 333.6 / 677.7 tok/s | 238.0 / 616.9 tok/s |
-| Prompt reading, 23,560-token prompt | 9,624 tok/s | 9,420 tok/s |
+| Decode, 1 / 8 requests (total for 8) | 333.6 / 677.7 tok/s | 310.1 / 614.3 tok/s |
+| Prompt reading, 23,560-token prompt | 9,624 tok/s | 9,387 tok/s |
 | Context per request | 499,712 tokens | 262,144 tokens |
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
@@ -68,7 +68,7 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
 | 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 333.6 tok/s, 499,712 tokens per request |
-| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 238.0 tok/s, 262,144 tokens per request |
+| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 310.1 tok/s, 262,144 tokens per request |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
