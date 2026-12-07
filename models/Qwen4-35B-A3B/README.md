@@ -210,7 +210,7 @@ repository.
 
 Two more weight sets run in the same image: `--weights 3bit-lowrefusal` and `--weights 4bit-lowrefusal`. They are the
 regular 3-bit and 4-bit weights with most refusals removed. Format, size, context, drafter and compile cache are those
-of the regular sets.
+of the regular sets. At the time of writing, these weights are still uploading to Hugging Face; the flags work once they are there.
 
 **These weights answer requests the original model refuses, including harmful ones.** You are responsible for how you
 use them and for any filtering your application needs.
@@ -297,7 +297,7 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 - 4-bit weights: [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4),
   revision fcad171cd554981fdcef9f191dec4e61b624604b.
 - Low-refusal weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal),
-  revision PENDING-LR3-REVISION; [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal),
-  revision PENDING-LR4-REVISION.
+  revision main; [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal),
+  revision main.
 - Paiton-Q4-35B-Draft: inside the image.
 - License: Apache 2.0 for the weights, like the base model.

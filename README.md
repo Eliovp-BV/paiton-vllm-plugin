@@ -32,6 +32,7 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
 Two low-refusal weight sets run in the same image (`--weights 3bit-lowrefusal`, `--weights 4bit-lowrefusal`). They
 answer requests the original model refuses, including harmful ones; you are responsible for how you use them. See
 [Low-refusal weights](models/Qwen4-35B-A3B/README.md#low-refusal-weights).
+At the time of writing, the low-refusal weights are still uploading to Hugging Face; the flags work once they are there.
 
 | One R9700, 300 W | 3-bit | 4-bit |
 | --- | --- | --- |
