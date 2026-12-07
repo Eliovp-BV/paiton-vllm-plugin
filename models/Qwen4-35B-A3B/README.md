@@ -210,7 +210,7 @@ repository.
 
 Two more weight sets run in the same image: `--weights 3bit-lowrefusal` and `--weights 4bit-lowrefusal`. They are the
 regular 3-bit and 4-bit weights with most refusals removed. Format, size, context, drafter and compile cache are those
-of the regular sets. At the time of writing, these weights are still uploading to Hugging Face; the flags work once they are there.
+of the regular sets.
 
 **These weights answer requests the original model refuses, including harmful ones.** You are responsible for how you
 use them and for any filtering your application needs.
