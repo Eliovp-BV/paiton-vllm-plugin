@@ -181,7 +181,7 @@ the server's own log-probabilities.
 | | KL to 16-bit | Same top token | Log-likelihood difference |
 |---|---|---|---|
 | 3-bit | 0.0593 [0.0537, 0.0652] | 90.65 % | +0.0015 [-0.0017, +0.0045] |
-| 4-bit | 0.0348 [0.0315, 0.0382] | 92.91 % | -0.0003 [-0.0024, +0.0017] |
+| 4-bit | 0.0349 [0.0316, 0.0383] | 92.89 % | -0.0013 [-0.0034, +0.0009] |
 
 The 16-bit model differs from itself by KL 0.0142 when only the batch layout changes; read the numbers above
 against that floor. The served KL is computed from the 64 most likely tokens per position, so it is a lower bound
