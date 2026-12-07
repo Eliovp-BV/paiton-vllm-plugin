@@ -1,12 +1,12 @@
 # Qwen4-35B-A3B benchmarks
 
-## r2 (6 December 2026)
+## r2.1 (7 December 2026)
 
-All numbers in this section come from the r2 release image on one AMD Radeon AI PRO R9700 at 300 W, measured on
-6 December 2026. Each part ran on a fresh server started with the default settings (no flags) through
+All numbers in this section come from the r2.1 release image on one AMD Radeon AI PRO R9700 at 300 W, measured on
+7 December 2026. Each part ran on a fresh server started with the default settings (no flags) through
 `run-qwen4-35b.sh`; the image rows used `--vision`.
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261206-r2` @ `sha256:f052fa0a3376f09b990a98348877621e989d5e80c080062bb3cd2f892f65fbf5`
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1` @ `sha256:80b11480375171bd2453c91ec0e5d3b0b2acd4c7d65dd82c9625731ac06b2292`
 - Weights: the same revisions as r1 (below).
 - The 4-bit rows and the 3-bit prefill rows were measured on release candidates whose settings for those rows are the
   same as the release image's.
@@ -14,7 +14,7 @@ All numbers in this section come from the r2 release image on one AMD Radeon AI 
   request gets a unique prefix, so the prefix cache never helps. Thinking off (the server default).
 - Server defaults: fp8 KV pages, drafter on. 3-bit: 7 drafted tokens per step for one request, 5 for 2 to 4, 3 for 5
   to 8. 4-bit: 3 (as in r1). Up to 499,712 tokens per request on the 3-bit set and 262,144 on the 4-bit set.
-- Raw results: [3-bit](benchmarks/2026-12-06-r2/3bit/) and [4-bit](benchmarks/2026-12-06-r2/4bit/), one JSON file per
+- Raw results: [3-bit](benchmarks/2026-12-07-r2.1/3bit/) and [4-bit](benchmarks/2026-12-07-r2.1/4bit/), one JSON file per
   phase, cleaned the same way as for r1.
 
 ### Decode, one request, by prompt category
@@ -24,18 +24,18 @@ many tokens arrive together in one stream update with the drafter on. Time to fi
 
 | Category | Weight | 3-bit tok/s | 3-bit tokens per update | 3-bit first token | 4-bit tok/s | 4-bit tokens per update | 4-bit first token |
 |---|---|---|---|---|---|---|---|
-| json | 0.15 | 548.8 | 4.58 | 57 ms | 305.3 | 3.20 | 63 ms |
-| math | 0 | 438.6 | 5.40 | 54 ms | 282.8 | 3.43 | 62 ms |
-| file_edit | 0.1 | 374.4 | 4.20 | 58 ms | 235.8 | 2.93 | 64 ms |
-| code | 0.3 | 351.5 | 4.47 | 56 ms | 257.6 | 3.20 | 64 ms |
-| summarization | 0.1 | 307.6 | 3.22 | 58 ms | 214.5 | 2.43 | 63 ms |
-| chat | 0 | 263.5 | 2.95 | 52 ms | 228.3 | 2.58 | 63 ms |
-| reasoning | 0.2 | 219.7 | 2.59 | 56 ms | 201.8 | 2.26 | 63 ms |
-| prose | 0.15 | 145.2 | 1.83 | 54 ms | 145.8 | 1.83 | 61 ms |
-| **Weighted** | | **321.7** | | 56 ms | **230.3** | | 63 ms |
+| json | 0.15 | 569.7 | 4.58 | 54 ms | 313.5 | 3.20 | 59 ms |
+| math | 0 | 454.2 | 5.40 | 52 ms | 293.3 | 3.43 | 57 ms |
+| file_edit | 0.1 | 388.2 | 4.20 | 57 ms | 244.3 | 2.93 | 61 ms |
+| code | 0.3 | 364.9 | 4.47 | 54 ms | 266.8 | 3.20 | 60 ms |
+| summarization | 0.1 | 317.9 | 3.22 | 56 ms | 220.5 | 2.43 | 60 ms |
+| chat | 0 | 273.4 | 2.95 | 51 ms | 236.7 | 2.58 | 60 ms |
+| reasoning | 0.2 | 227.5 | 2.59 | 54 ms | 209.2 | 2.26 | 59 ms |
+| prose | 0.15 | 150.7 | 1.83 | 53 ms | 151.0 | 1.83 | 56 ms |
+| **Weighted** | | **333.6** | | 54 ms | **238.0** | | 59 ms |
 
-r1 for comparison: 284.9 (3-bit) and 230.0 (4-bit). The median time between stream updates is 12.3 to 12.8 ms in
-every category, and its 99th percentile is 13.1 to 14.1 ms.
+r1 for comparison: 284.9 (3-bit) and 230.0 (4-bit). The median time between stream updates is 11.9 to 12.3 ms in
+every category, and its 99th percentile is 12.6 to 13.7 ms.
 
 ### Several requests at once
 
@@ -44,10 +44,10 @@ wall time of the level, so it includes the time to first token and the gaps betw
 
 | Requests | 3-bit total tok/s | 3-bit per request | 3-bit first token | 4-bit total tok/s | 4-bit per request | 4-bit first token |
 |---|---|---|---|---|---|---|
-| 1 | 257.7 | 342.7 | 56 ms | 210.3 | 249.3 | 62 ms |
-| 2 | 380.6 | 256.8 | 85 ms | 340.2 | 212.8 | 112 ms |
-| 4 | 538.0 | 189.7 | 96 ms | 480.2 | 156.7 | 121 ms |
-| 8 | 675.1 | 119.0 | 122 ms | 628.5 | 114.8 | 139 ms |
+| 1 | 267.4 | 354.1 | 54 ms | 218.0 | 258.4 | 59 ms |
+| 2 | 382.6 | 257.3 | 85 ms | 343.4 | 213.3 | 109 ms |
+| 4 | 540.4 | 188.4 | 97 ms | 484.9 | 157.0 | 118 ms |
+| 8 | 677.7 | 120.1 | 131 ms | 616.9 | 110.8 | 134 ms |
 
 ### Prefill
 
@@ -56,24 +56,29 @@ requests at once. Prefill speed is prompt tokens divided by the time to first to
 
 | Depth | Prompt tokens | 3-bit tok/s | 3-bit first token | 4-bit tok/s | 4-bit first token |
 |---|---|---|---|---|---|
-| 2K | 1,528 | 9,748 | 0.16 s | 9,510 | 0.16 s |
-| 8K | 5,906 | 9,764 | 0.61 s | 9,596 | 0.62 s |
-| 16K | 11,813 | 9,609 | 1.23 s | 9,429 | 1.25 s |
-| 32K | 23,560 | 9,487 | 2.49 s | 9,281 | 2.54 s |
-| 64K | 47,028 | 9,312 | 5.05 s | 9,201 | 5.11 s |
+| 2K | 1,528 | 10,005 | 0.15 s | 9,842 | 0.15 s |
+| 8K | 5,906 | 9,911 | 0.60 s | 9,740 | 0.61 s |
+| 16K | 11,813 | 9,752 | 1.21 s | 9,582 | 1.23 s |
+| 32K | 23,560 | 9,624 | 2.45 s | 9,420 | 2.50 s |
+| 64K | 47,028 | 9,421 | 4.99 s | 9,325 | 5.04 s |
+
+A second pass, each weight set on its own fresh server, read the 2K and 8K prompts at 10,003 / 9,937 tok/s (3-bit) and 9,786 / 9,736 tok/s (4-bit).
 
 ### Decode after a long prompt
 
-256 output tokens per run, temperature 0.7. 3-bit: 8 fixed seeds per prompt on a fresh server, decode as all
-tokens divided by all decode time, first token as the median; the same documents sent as chat messages, so the prompts
-are 28,230 and 113,994 tokens. 4-bit: median of 3 runs. Single runs at these lengths
-spread from about 160 to 240 tok/s, because the drafter's hit rate depends on the sampled reply; r1's 212.5 and
-225.8 (below) are medians of 3 runs, so compare them with care.
+256 output tokens per run, temperature 0.7, 16 fixed seeds per prompt on a fresh server for each weight set; decode
+as all tokens divided by all decode time, first token as the median. The same documents are sent as chat messages, so
+the prompts are 28,230 and 113,994 tokens. The r1 columns ran the r1 image with the same recipe. Single
+runs at these lengths spread from about 160 to 240 tok/s, because the drafter's hit rate depends on the sampled reply.
+The r1 section below lists r1's first measurement (medians of 3 runs, 212.5 and 225.8 tok/s), which this spread makes
+too noisy to compare with.
 
-| Prompt tokens | 3-bit first token | 3-bit decode | 4-bit first token | 4-bit decode |
-|---|---|---|---|---|
-| 28,241 | 3.0 s | 201.0 tok/s | 3.1 s | 177.9 tok/s |
-| 114,004 | 12.7 s | 190.6 tok/s | 12.9 s | 174.9 tok/s |
+| Prompt tokens | 3-bit first token | 3-bit decode | 3-bit decode, r1 | 4-bit first token | 4-bit decode | 4-bit decode, r1 |
+|---|---|---|---|---|---|---|
+| 28,230 | 3.0 s | 201.3 tok/s | 194.4 tok/s | 3.0 s | 186.2 tok/s | 181.1 tok/s |
+| 113,994 | 12.6 s | 188.8 tok/s | 195.8 tok/s | 12.7 s | 181.7 tok/s | 179.4 tok/s |
+
+At 113,994 tokens r2.1 decodes 3.6 % slower than r1 on the 3-bit set; its first token comes 5.1 % sooner. At 113,994 tokens r2.1 decodes 1.3 % faster than r1 on the 4-bit set; its first token comes 5.2 % sooner.
 
 ### Image input (`--vision`)
 
@@ -81,9 +86,9 @@ One new image per request, 5 rounds, 256 output tokens, medians.
 
 | Image | 3-bit first token | 3-bit decode | 4-bit first token | 4-bit decode |
 |---|---|---|---|---|
-| 1920x1080 | 0.42 s | 227.1 tok/s | 0.42 s | 206.1 tok/s |
-| 2560x1440 | 0.84 s | 239.5 tok/s | 0.85 s | 222.8 tok/s |
-| 3840x2160 | 2.56 s | 246.3 tok/s | 2.59 s | 183.6 tok/s |
+| 1920x1080 | 0.41 s | 235.6 tok/s | 0.42 s | 213.4 tok/s |
+| 2560x1440 | 0.83 s | 248.3 tok/s | 0.84 s | 231.3 tok/s |
+| 3840x2160 | 2.55 s | 253.6 tok/s | 2.60 s | 190.6 tok/s |
 
 ### Limits
 

@@ -8,8 +8,8 @@ Image input is opt-in with `--vision`.
 
 | Weight set | Speed, 1 / 4 / 8 requests | Closeness to the 16-bit model | Download |
 |---|---|---|---|
-| 3-bit (default) | 321.7 / 538.0 / 675.1 tok/s | KL 0.059 | 41.2 GB |
-| 4-bit | 230.3 / 480.2 / 628.5 tok/s | KL 0.035 | 44.6 GB |
+| 3-bit (default) | 333.6 / 540.4 / 677.7 tok/s | KL 0.059 | 41.2 GB |
+| 4-bit | 238.0 / 484.9 / 616.9 tok/s | KL 0.035 | 44.6 GB |
 
 The fastest start, from a checkout of this repository:
 
@@ -40,7 +40,7 @@ Every command starts with `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh`.
 
 Add `--dry-run` to any command to print the docker command without starting anything. To see the settings and
 the vLLM command the image would run, pass the options to the image itself:
-`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261206-r2 --dry-run --weights 4bit`
+`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1 --dry-run --weights 4bit`
 (it needs no GPU).
 
 ## Requirements
@@ -78,32 +78,37 @@ Every category, request count and prompt depth, with the raw results: [BENCHMARK
 
 | | 3-bit | 4-bit |
 |---|---|---|
-| Decode, 1 request | 321.7 tok/s (r1 284.9) | 230.3 tok/s (r1 230.0) |
-| Decode, 4 requests (total) | 538.0 tok/s (r1 524.5) | 480.2 tok/s (r1 475.4) |
-| Decode, 8 requests (total) | 675.1 tok/s (r1 668.6) | 628.5 tok/s (r1 618.8) |
-| Time to first token, 1 request | 56 ms | 63 ms |
-| Prefill, 23,560-token prompt (benchmark depth "32K") | 9,487 tok/s (r1 8,797) | 9,281 tok/s (r1 8,813) |
-| Prefill, 47,028-token prompt (benchmark depth "64K") | 9,312 tok/s (r1 8,669) | 9,201 tok/s (r1 8,747) |
-| Time to first token, 114,004-token prompt | 12.7 s | 12.9 s |
-| Decode after a 28,241 / 114,004-token prompt, 1 request | 201.0 / 190.6 tok/s | 177.9 / 174.9 tok/s |
-| Time to first token with one 1920x1080 image, 1 request | 0.42 s | 0.42 s |
+| Decode, 1 request | 333.6 tok/s (r1 284.9) | 238.0 tok/s (r1 230.0) |
+| Decode, 4 requests (total) | 540.4 tok/s (r1 524.5) | 484.9 tok/s (r1 475.4) |
+| Decode, 8 requests (total) | 677.7 tok/s (r1 668.6) | 616.9 tok/s (r1 618.8) |
+| Time to first token, 1 request | 54 ms | 59 ms |
+| Prefill, 1,528-token prompt (benchmark depth "2K") | 10,005 tok/s (r1 9,308) | 9,842 tok/s (r1 9,250) |
+| Prefill, 23,560-token prompt (benchmark depth "32K") | 9,624 tok/s (r1 8,797) | 9,420 tok/s (r1 8,813) |
+| Prefill, 47,028-token prompt (benchmark depth "64K") | 9,421 tok/s (r1 8,669) | 9,325 tok/s (r1 8,747) |
+| Time to first token, 113,994-token prompt | 12.6 s | 12.7 s |
+| Decode after a 28,230 / 113,994-token prompt, 1 request | 201.3 / 188.8 tok/s | 186.2 / 181.7 tok/s |
+| Time to first token with one 1920x1080 image, 1 request | 0.41 s | 0.42 s |
 
 What changed since r1:
 
 - 3-bit only: the drafter proposes 7 tokens per step for one request, 5 for 2 to 4 requests and 3 for 5 to 8 (r1: 5
-  up to 4 requests, 3 above).
-- 4-bit: the drafter proposes 3 tokens per step, as in r1.
+  up to 4 requests, 3 above). While one request runs, the server also reuses the previous decode
+  step's attention metadata, so less work runs on the host between steps.
+- 4-bit: the drafter proposes 3 tokens per step, as in r1. The metadata reuse for one request runs here too.
 - Both sets: the drafter keeps one copy of the output head instead of two, which leaves more room for the KV cache:
   4.5 % more than r1 on the 3-bit set (the 7-token step takes some of that memory back) and 12 % more on the 4-bit
   set. The MoE layers keep their prefill buffers from one layer to the next, and the attention prefill kernel no
-  longer leaves a third of its threads idle.
+  longer leaves a third of its threads idle. The shared expert's SwiGLU runs as one native launch instead of five, and
+  the GDN and short-conv layers build their prefill metadata once per step instead of once per layer group.
+- Both sets: the server no longer decodes the whole prompt again before it sends the first streamed token (about 1 ms
+  at 2,000 prompt tokens, 12 ms at 32,000).
 
 Compared with our earlier releases (same benchmark):
 
 | | Qwen4-35B-A3B 3-bit, 1 card | Qwen3.8 Flash Next 3-bit, 2 cards | Qwen3.8-27B 3-bit, 1 card |
 |---|---|---|---|
-| Decode, 1 / 4 / 8 requests | 321.7 / 538.0 / 675.1 | 287.2 / 552.5 / 712.2 | 180 / - / 489 |
-| Prefill | 64K 9,312 (47,028 tokens) | 64K 8,392 | 2K-64K 3,536-3,856 (long-kv4 mode) |
+| Decode, 1 / 4 / 8 requests | 333.6 / 540.4 / 677.7 | 287.2 / 552.5 / 712.2 | 180 / - / 489 |
+| Prefill | 64K 9,421 (47,028 tokens) | 64K 8,392 | 2K-64K 3,536-3,856 (long-kv4 mode) |
 | KV capacity, tokens | 685,440 (fp8 QSA pages) | about 542K (bf16, 2 cards) | 628,877 (long-kv4 mode) |
 
 ## Context and KV cache
@@ -120,7 +125,7 @@ state and the drafter, so the room per request shrinks as more requests run:
 
 One request is capped by `--max-model-len` (499,712 on the 3-bit set, 262,144 on the 4-bit set); the cache itself
 holds 685,440 and 483,472 tokens. A request that does not fit waits until others finish. The cache is sized at start. The image ships the compiled
-kernels of its default settings, so the first start with a new cache folder already gets the numbers above. A start with changed settings (for
+kernels of its default settings, so the first start already gets the numbers above, also after an upgrade from an earlier image. A start with changed settings (for
 example another `--max-model-len`) compiles while it measures memory and gets a smaller cache the first time:
 567,936 tokens on the 3-bit set and 363,408 on the 4-bit set, which still holds one request at the full limit.
 Later starts with the same settings get the full size.
@@ -228,7 +233,7 @@ Without the script, the same server starts with (replace the render node with yo
 ```bash
 docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   --group-add $(stat -c %g /dev/kfd) --group-add $(stat -c %g /dev/dri/renderD128) --ipc host -p 8000:8000 -v ~/paiton-models/qwen4-35b:/models/cache \
-  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261206-r2 --weights 3bit
+  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1 --weights 3bit
 ```
 
 ## Known issues
@@ -238,11 +243,6 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   `{"enable_thinking": true, "reasoning_effort": "high"}`, or start the server with `--thinking on`.
 - With the drafter on, a long greedy reply (temperature 0) can part from the reply without the drafter after some
   tokens, because checking the drafted tokens computes in a different order than plain decoding.
-- If the cache folder still holds r1's compile caches (the default `~/paiton-models/qwen4-35b` does after an r1 start),
-  the first r2 start compiles some kernels again and gets a smaller KV cache that time (383,746 instead of 483,472 tokens
-  on the 4-bit set in our test). Later starts get the full size. To get it on the first start, remove the `runtime`
-  folder inside the cache folder before upgrading (`sudo rm -rf ~/paiton-models/qwen4-35b/runtime`; the container
-  writes it as root). The weights stay.
 - A start with changed settings (another `--max-model-len`, `--kv bf16`) first compiles kernels for about
   5 to 6 minutes and gets a smaller KV cache that first time; later starts reuse the cache folder.
 - A 493,712-token prompt on the 3-bit set gets its first token after about 65 s (measured with r1) (about 7,600 tokens per second;
@@ -250,9 +250,6 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   card pauses for a few seconds (seen once, 6.5 s).
 - When several requests run at once, a greedy reply (temperature 0) can differ in later tokens from the same request
   sent alone, because requests that overlap share kernel launches. Requests sent one at a time are not affected.
-- A request with `prompt_logprobs` on a prompt of a few thousand tokens or more can run the card out of memory and stop
-  the server (seen from 3,000 tokens up). Restart the server after such a crash; requests without `prompt_logprobs` are
-  not affected.
 
 ## Upcoming
 
@@ -265,7 +262,7 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 
 ## Files
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261206-r2` @ `sha256:f052fa0a3376f09b990a98348877621e989d5e80c080062bb3cd2f892f65fbf5`.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1` @ `sha256:80b11480375171bd2453c91ec0e5d3b0b2acd4c7d65dd82c9625731ac06b2292`.
   The r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stays available.
 - 3-bit weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4),
   revision 21ea0b3a79cc62a98a3959e019b34c88ca2a1880.
