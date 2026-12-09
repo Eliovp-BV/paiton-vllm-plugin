@@ -3,8 +3,7 @@
 [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) on one AMD Radeon AI PRO R9700 (32 GB), served by vLLM
 0.29 on ROCm 10 with the Paiton plugin and our own HIP kernels. It is regular vLLM with a plugin, not a custom engine.
 There are two weight sets in one container image, and our drafter Paiton-Q4-35B-Draft is on by default. Image input is
-opt-in with `--vision`. Prefix caching is opt-in with `--prefix-cache`: a prompt that starts like an earlier one
-reuses the cached part. With the opt-in `--fast-prefill` the server reads prompts of about 6,000 to 24,000 tokens at
+opt-in with `--vision`. Prefix caching is opt-in with `--prefix-cache`: a prompt that starts like a recent one reuses the cached part. With the opt-in `--fast-prefill` the server reads prompts of about 6,000 to 24,000 tokens at
 more than 13,000 tokens per second on both weight sets, at the cost of a smaller KV cache ([Fast
 prefill](#fast-prefill-opt-in-lossy)).
 
@@ -39,7 +38,7 @@ BetterBench prefill sweep at its 8K, 16K and 32K depths (prompts of 5,906 to 23,
 | none | 10,536-10,742 / 10,281-10,499 | 811,634 / 582,656 | 32 GB (about 25 GiB in use)¹ | the same tokens as r2.1 for one request | chat, code and tools |
 | `--fast-prefill` | 13,273-13,285 / 13,106-13,111 | 645,636 / 421,840 | 32 GB (about 25 GiB in use) | lossy: replies differ slightly (KL to the 16-bit model 0.0617 / 0.0385 instead of 0.0593 / 0.0349) | new long prompts: documents, code bases |
 | `--prefix-cache` | not measured | 757,865 / 515,831 | not measured | a reply after a cache hit is the same as for the prompt sent new; it can differ from a server without the flag in the last bits | repeated prefixes: agent loops, long chats |
-| `--prefix-cache --fast-prefill` | 12,470-12,616 / 12,244-12,426 | 756,021 / 515,831 | not measured | lossy, as `--fast-prefill` (KL not measured) | prompts that come back; on 3-bit also faster than `--prefix-cache` alone² |
+| `--prefix-cache --fast-prefill` | 12,470-12,616 / 12,244-12,426 | 756,021 / 515,831 | not measured | lossy, as `--fast-prefill` (KL not measured) | prompts that come back; faster than `--prefix-cache` alone² |
 | `--vision` | not measured | 701,294 / 476,160 | 32 GB (about 27 GiB in use)¹ | adds image input, up to 8 images per request | images in the prompt |
 | `--low-ram` | not measured | 811,634 / 582,656 | 16 GB (about 5 GiB in use)³ | the same tokens as without it; decode 5 to 8 % slower⁴ | 16 to 24 GB of host RAM |
 | `--low-ram --fast-prefill` | not measured | 645,636 / 420,836 | 16 GB (about 5 GiB in use)³ | lossy, as `--fast-prefill`; decode speed not measured | 16 to 24 GB of host RAM and long prompts |
@@ -47,7 +46,7 @@ BetterBench prefill sweep at its 8K, 16K and 32K depths (prompts of 5,906 to 23,
 ¹ Measured on the r2.1 image. This image with `--fast-prefill` used 25.0 GiB (3-bit) and 25.2 GiB (4-bit) at most
 in a container limited to 32 GB.
 
-² On the 3-bit set, `--prefix-cache --fast-prefill` read a new 43,437-token prompt in 3.74 s against 4.40 s with `--prefix-cache` alone (15 % faster), and a cache hit in 0.55 s against 0.60 s (one run each); the KV cache is about the same (756,021 against 757,865 tokens). With both flags the server keeps the 2,048-token chunks of `--prefix-cache`; the 8-bit
+² On the 3-bit set, `--prefix-cache --fast-prefill` read a new 43,437-token prompt in 3.74 s against 4.40 s with `--prefix-cache` alone (15 % faster), and a cache hit in 0.55 s against 0.60 s (one run each); the KV cache is about the same (756,021 against 757,865 tokens). On the 4-bit set, three new prompts of 43,307 to 43,437 tokens took 3.74 s with both flags against 4.42 s with `--prefix-cache` alone (median of 3, 15 % faster); the KV cache is the same (515,831 tokens). With both flags the server keeps the 2,048-token chunks of `--prefix-cache`; the 8-bit
 paths stay on.
 
 ³ The server's own memory; the Linux page cache fills the rest of a 16 GB container with table rows. In a container
@@ -65,7 +64,7 @@ Every command starts with `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh`.
 | I want ... | Add | What I get |
 |---|---|---|
 | The fastest chat and code | nothing | 3-bit, drafter on, 499,712-token window, up to 8 requests |
-| Long prompts that come back (agents, a document asked about again) | `--prefix-cache` | a prompt that starts like an earlier one reuses the cached part; a smaller KV cache (6.6 % on the 3-bit set, 11.5 % on the 4-bit set) ([Prefix caching](#prefix-caching)) |
+| Long prompts that come back (agents, a document asked about again) | `--prefix-cache` | a prompt that starts like a recent one reuses the cached part; a smaller KV cache (6.6 % on the 3-bit set, 11.5 % on the 4-bit set) ([Prefix caching](#prefix-caching)) |
 | The most accurate answers | `--weights 4bit` | 4-bit, drafter on, 262,144-token window |
 | Thinking on by default | `--thinking on` | the model's own thinking default for requests that do not set it |
 | Fewer refusals | `--weights 3bit-lowrefusal` or `--weights 4bit-lowrefusal` | the same model with most refusals removed ([Low-refusal weights](#low-refusal-weights)) |
@@ -286,15 +285,13 @@ in 64K-token buckets).
 
 ## Prefix caching
 
-Prefix caching is opt-in: add `--prefix-cache`. When a prompt starts with the same tokens as an earlier one (the same system prompt,
-a conversation that goes on, a document asked about again), the server reuses the cached part and computes only the
-rest. It reuses whole blocks of 2,048 tokens: a 29,000-token prompt sent a second time reuses 28,672 tokens and
+Prefix caching is opt-in: add `--prefix-cache`. When a prompt starts with the same tokens as a recent one (the same system prompt, a conversation that goes on, a document asked about again), the server reuses the cached part and computes only the rest. The cache keeps only recent prompts ([Known issues](#known-issues)). It reuses whole blocks of 2,048 tokens: a 29,000-token prompt sent a second time reuses 28,672 tokens and
 computes the last 328, so the first token waits for 328 tokens of prompt work instead of 29,000.
 
 A reply after a cache hit is the same as the reply the same server gives to that prompt sent new: we checked tokens
 and log-probabilities bit for bit for whole-prompt, mid-prompt and uneven hits on both weight sets.
 
-On the 3-bit set, `--prefix-cache --fast-prefill` read a new 43,437-token prompt in 3.74 s against 4.40 s with `--prefix-cache` alone (15 % faster), and a cache hit in 0.55 s against 0.60 s (one run each); the KV cache is about the same (756,021 against 757,865 tokens).
+On the 3-bit set, `--prefix-cache --fast-prefill` read a new 43,437-token prompt in 3.74 s against 4.40 s with `--prefix-cache` alone (15 % faster), and a cache hit in 0.55 s against 0.60 s (one run each); the KV cache is about the same (756,021 against 757,865 tokens). On the 4-bit set, three new prompts of 43,307 to 43,437 tokens took 3.74 s with both flags against 4.42 s with `--prefix-cache` alone (median of 3, 15 % faster); the KV cache is the same (515,831 tokens).
 
 What the flag costs:
 
@@ -483,7 +480,7 @@ Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-
 | `--no-warm-up` | | skip the start-up requests (the first requests at each count are then slower) |
 | `--vision` | off | image input, up to 8 images per request, no video; context as without it; default fp8 KV pages only |
 | `--fast-prefill` | off | 8,192-token prompt chunks and 8-bit activations in the prompt pass: 13K+ tok/s prompt processing, output differs slightly, a smaller KV cache ([Fast prefill](#fast-prefill-opt-in-lossy)) |
-| `--prefix-cache` | off | reuse the cached part of a prompt that starts like an earlier one; 6.6 % less KV cache on the 3-bit set, 11.5 % on the 4-bit set ([Prefix caching](#prefix-caching)) |
+| `--prefix-cache` | off | reuse the cached part of a prompt that starts like a recent one; 6.6 % less KV cache on the 3-bit set, 11.5 % on the 4-bit set ([Prefix caching](#prefix-caching)) |
 | `--vision-max-pixels N` | 8294400 | largest image after resizing (65,536 up to 3840x2160); needs `--vision` |
 | `--dry-run` | | script: print the docker command, start nothing; image: print settings and the vLLM command |
 
@@ -500,6 +497,7 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 ## Known issues
 
 - With 2 requests at once on the 4-bit set, total throughput is 306.6 tok/s, 12.8 % below the same build without this release's decode changes (351.5 tok/s) in the same test. With 4 requests it is 1.1 % below (492.0 against 497.7 tok/s); with 1 and 8 requests it is faster. We're working on a fix.
+- The prefix cache keeps only recent prompts and drops the one used longest ago first. With prompts of about 43,000 tokens on the 4-bit set, a prompt was still reused after one other new prompt of that size, but not after two (the same on the 3-bit set and with `--fast-prefill`). A reused prompt took 0.59 s instead of 4.43 s. Agent loops and chats that resend their latest prompt keep their hits. The plugin does not change how vLLM 0.29 keeps or drops cached prompts; we're looking at keeping more.
 - On the 3-bit set, `--fast-prefill` together with `--vision` keeps about 0.65 GiB more GPU memory after the first
   image requests. We have not seen an error from it, and we're looking into it.
 - With `--prefix-cache` and `--fast-prefill` together, the start banner says "prompt chunks of 8,192 tokens", but

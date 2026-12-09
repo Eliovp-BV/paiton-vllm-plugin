@@ -24,7 +24,7 @@ Docker launcher.
 
 Qwen4-35B-A3B now runs on one R9700 with 3-bit or 4-bit weights. One image holds both weight sets and our drafter,
 which is on by default. The 3-bit set is faster and takes longer prompts; the 4-bit set is closer to the 16-bit model.
-Add `--prefix-cache` so that a prompt that starts like an earlier one reuses the cached part, `--vision` to send
+Add `--prefix-cache` so that a prompt that starts like a recent one reuses the cached part, `--vision` to send
 images, and `--fast-prefill` for faster prompt processing with slightly different output.
 
 ```bash
