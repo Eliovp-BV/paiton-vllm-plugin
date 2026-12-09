@@ -1,5 +1,171 @@
 # Qwen4-35B-A3B benchmarks
 
+## r2.2 (9 December 2026)
+
+All numbers in this section were measured on 9 December 2026 on one AMD Radeon AI PRO R9700 at 300 W, each part on a
+fresh server started through `run-qwen4-35b.sh`. The runs used a build with the same code and libraries as the
+release image; the image differs from it only in one metadata file that no code reads.
+
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`
+- Weights: the same revisions as r1 (below).
+- Benchmark: BetterBench 0.6.0, corpus v1.0, standard profile: temperature 0.7, top-p 0.95, top-k 20, seed 42. Every
+  request gets a unique prefix, so the prefix cache never helps. Thinking off (the server default).
+- The test machine has two R9700s. Each part below says whether the other card was serving or idle.
+- Raw results: [3-bit](benchmarks/2026-12-09-r2.2/3bit/) and [4-bit](benchmarks/2026-12-09-r2.2/4bit/), one JSON file per
+  phase and flag, cleaned the same way as for r1. The file names name the flags; `bb-conc-before.json` is the same
+  build without this release's decode changes, from the same run as `bb-conc.json`.
+
+### Decode, one request, by prompt category
+
+BetterBench 0.6.0 standard profile (temperature 0.7, top-p 0.95, top-k 20), no flags. 3 warm-up runs, then 20
+measured runs per category; speed is the median per-run decode speed. Tokens per update is how many tokens arrive
+together in one stream update with the drafter on. First token is the median. Both cards of the test machine were serving during these runs.
+
+| Category | Weight | 3-bit tok/s | 3-bit tokens per update | 3-bit first token | 4-bit tok/s | 4-bit tokens per update | 4-bit first token |
+|---|---|---|---|---|---|---|---|
+| json | 0.15 | 585.1 (r2.1 569.7) | 4.55 | 52 ms | 554.3 (r2.1 534.2) | 4.70 | 58 ms |
+| math | 0 | 466.5 (r2.1 454.2) | 5.29 | 50 ms | 451.9 (r2.1 430.4) | 5.37 | 56 ms |
+| file_edit | 0.1 | 405.4 (r2.1 388.2) | 4.19 | 55 ms | 345.2 (r2.1 329.4) | 4.01 | 59 ms |
+| code | 0.3 | 368.6 (r2.1 364.9) | 4.28 | 52 ms | 366.5 (r2.1 347.0) | 4.26 | 60 ms |
+| summarization | 0.1 | 326.8 (r2.1 317.9) | 3.16 | 55 ms | 265.4 (r2.1 244.8) | 2.81 | 59 ms |
+| chat | 0 | 291.6 (r2.1 273.4) | 2.92 | 53 ms | 317.6 (r2.1 296.6) | 3.10 | 60 ms |
+| reasoning | 0.2 | 248.2 (r2.1 227.5) | 2.42 | 51 ms | 254.9 (r2.1 234.1) | 2.44 | 56 ms |
+| prose | 0.15 | 167.5 (r2.1 150.7) | 1.81 | 51 ms | 167.9 (r2.1 144.6) | 1.83 | 55 ms |
+| Weighted | | 346.3 (r2.1 333.6) | | 52 ms | 330.3 (r2.1 310.1) | | 58 ms |
+
+Weighted BetterBench decode in the same run: 3-bit 346.3 tok/s without the flag and 345.7 with it, 4-bit 330.3 and 335.0. Raw results: `bb-decode-fast-prefill.json`.
+
+### Several requests at once
+
+BetterBench 0.6.0 standard profile (temperature 0.7), no flags. 48 requests per level, spread over all eight
+categories without weights. Total is all output tokens divided by the wall time of the level. One card was serving
+and the other idle during these runs. "Before" is the same build without this release's decode changes, measured in
+the same run.
+
+| Requests | 3-bit total tok/s | 3-bit before | 3-bit per request | 3-bit first token | 4-bit total tok/s | 4-bit before | 4-bit per request | 4-bit first token |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 286.8 | 271.1 | 372.7 | 52 ms | 271.7 | 259.3 | 354.3 | 58 ms |
+| 2 | 403.7 | 395.8 | 263.4 | 72 ms | 306.6 | 351.5 | 183.1 | 78 ms |
+| 4 | 561.0 | 558.0 | 192.9 | 84 ms | 492.0 | 497.7 | 159.7 | 88 ms |
+| 8 | 713.8 | 714.6 | 126.7 | 101 ms | 650.3 | 647.1 | 116.9 | 108 ms |
+
+### Decode on fixed prompts, one request, greedy
+
+Temperature 0, one request at a time, no flags, a fresh server per run. Both cards of the test machine were serving during these runs. On these 14
+replies the token ids are the same as without this release's decode changes.
+
+| Prompt | Output tokens | 3-bit tok/s | 4-bit tok/s |
+|---|---|---|---|
+| BetterBench 0.6.0 code set (4 prompts, chat; median of 4) | each prompt's own limit | 406.1 | 407.0 |
+| Fibonacci chat: "Write a short Python function that computes the Fibonacci sequence and explain it." through the chat template (median of 5) | 256 | 476.1 | 491.2 |
+| Raw Fibonacci: the same prompt on `/v1/completions` without the chat template (median of 5) | 256 | 305.2 | 350.9 |
+
+### Prefill
+
+BetterBench 0.6.0 prefill sweep: one request at a time, a new prompt each time (the prefix cache never hits),
+prompt tokens divided by the time to first token. One run per row. Both cards of the test machine were serving during these runs.
+
+| Weights and flags | 2K (1,528 tokens) | 8K (5,906 tokens) | 16K (11,813 tokens) | 32K (23,560 tokens) | 64K (47,028 tokens) |
+|---|---|---|---|---|---|
+| r2.1, 3-bit | 10,005 | 9,911 | 9,752 | 9,624 | 9,421 |
+| 3-bit, no flags | 10,650 | 10,742 | 10,664 | 10,536 | 10,311 |
+| 3-bit, `--fast-prefill` | 11,893 | 13,275 | 13,273 | 13,285 | 12,941 |
+| 3-bit, `--prefix-cache --fast-prefill` | 11,828 | 12,616 | 12,607 | 12,470 | 12,260 |
+| r2.1, 4-bit | 9,780 | 9,728 | 9,559 | 9,387 | 9,263 |
+| 4-bit, no flags | 10,361 | 10,499 | 10,424 | 10,281 | 10,166 |
+| 4-bit, `--fast-prefill` | 11,602 | 13,111 | 13,110 | 13,106 | 12,813 |
+| 4-bit, `--prefix-cache --fast-prefill` | 11,543 | 12,426 | 12,376 | 12,244 | 12,067 |
+
+With `--prefix-cache` and `--fast-prefill` together the server keeps chunks of 2,048 tokens, so that row is slower
+than `--fast-prefill` alone; the 8-bit paths stay on.
+
+### KV cache and context
+
+| KV cache in tokens (fp8 QSA pages), as the server log prints it (`GPU KV cache size`) | 3-bit | 4-bit |
+|---|---|---|
+| No flags | 811,634 (r2.1 688,562) | 582,656 (r2.1 464,896) |
+| `--fast-prefill` | 645,636 | 421,840 |
+| `--prefix-cache` | 757,865 | 515,831 |
+| `--prefix-cache --fast-prefill` | 756,021 | 515,831 |
+| `--vision` | 701,294 | 476,160 |
+| Context per request, in every row above | up to 499,712 tokens | 262,144 tokens |
+
+Want faster prefill (13K+)? Your KV cache shrinks to 645,636 tokens (from 811,634) on the 3-bit set and to
+421,840 tokens (from 582,656) on the 4-bit set.
+
+Without flags r2.2 holds 17.9 % more KV tokens than r2.1 on the 3-bit set and 25.3 % more on the 4-bit set.
+It would hold 23,341 and 22,528 tokens more, but that memory keeps a 250 MiB 4-bit copy of the output head,
+which speeds up decode.
+
+### Long prompts
+
+LocalMaxxing's prefill cells with `--fast-prefill`: one request, a new prompt each time, prefix caching off, time to
+first token measured at the client. Both cards of the test machine were serving during these runs (one weight set on each).
+
+| Prompt | 3-bit tok/s | 3-bit first token | 4-bit tok/s | 4-bit first token |
+|---|---|---|---|---|
+| 8K (8,194 tokens) | 12,751 | 0.64 s | 12,943 | 0.63 s |
+| 16K (16,212 tokens) | 13,233 | 1.23 s | 13,365 | 1.21 s |
+| 32K (32,266 tokens) | 13,158 | 2.45 s | 13,226 | 2.44 s |
+| 64K (64,356 tokens) | 12,768 | 5.04 s | 12,824 | 5.02 s |
+| 128K (128,522 tokens) | 12,136 | 10.59 s | 12,163 | 10.57 s |
+
+### LocalMaxxing
+
+The full LocalMaxxing speed test with `--fast-prefill` on both weight sets, lmx 0.1.66. Matrix results on the site: [3-bit](https://www.localmaxxing.com/en/inference-benchmarks/cmxg4ag50001ztb013vw675fz), [4-bit](https://www.localmaxxing.com/en/inference-benchmarks/cmxg4dbnj002rtb01z8l4crpe).
+Server command: `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --fast-prefill` (add `--weights 4bit` for the 4-bit set). Both cards of the test machine were serving during these runs (one weight set on each).
+
+| Test | Settings | 3-bit | 4-bit |
+|---|---|---|---|
+| code-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 410.8 tok/s | 346.2 tok/s |
+| reasoning-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 350.8 tok/s | 326.1 tok/s |
+| Matrix, decode, 1 user | context 0, 30 s, up to 8,192 tokens, the site's prompt at the server's default sampling | 230.7 tok/s | 212.6 tok/s |
+| Matrix, decode, 2 users | context 0, 30 s, up to 8,192 tokens, the site's prompt at the server's default sampling | 348.6 tok/s | 278.0 tok/s |
+| Matrix, decode, 4 users | context 0, 30 s, up to 8,192 tokens, the site's prompt at the server's default sampling | 533.4 tok/s | 511.6 tok/s |
+
+The same run's prefill cells are in [Long prompts](#long-prompts).
+
+### Accuracy with `--fast-prefill`
+
+kl-v2: 118 chat and agent conversations, 169,310 scored positions, the 64 most likely tokens per position against
+a 16-bit reference, 95 % bootstrap intervals over conversations.
+
+| kl-v2, separate runs (not paired) | 3-bit KL to 16-bit | 3-bit same top token | 4-bit KL to 16-bit | 4-bit same top token |
+|---|---|---|---|---|
+| No flags (measured on r2.1) | 0.0593 [0.0537, 0.0652] | 90.65 % | 0.0349 [0.0316, 0.0383] | 92.89 % |
+| `--fast-prefill` | 0.0617 [0.0559, 0.0674] | 90.39 % | 0.0385 [0.0349, 0.0424] | 92.53 % |
+
+Turning the flag on: 3-bit 0.0593 to 0.0617, 4-bit 0.0349 to 0.0385. Without flags, r2.2 gives the same tokens and
+log-probabilities as r2.1 for a single request. With several requests at once, outputs on near-tie prompts can differ between runs, as they already do between r2.1 runs.
+
+| kl-v2, paired (both arms in one run) | 3-bit | 4-bit |
+|---|---|---|
+| This release's flag against the first build of the flag | +0.0011 [+0.0005, +0.0017] | +0.0011 [+0.0006, +0.0016] |
+| First build of the flag against no flag, on r2.1 | 0.0592 to 0.0606, +0.0014 [+0.0009, +0.0020] | 0.0351 to 0.0372, +0.0021 [+0.0016, +0.0027] |
+
+The first build of the flag had 8-bit activations in the dense matrix products only, in 2,048-token chunks.
+
+Long context: 44 real documents of 8K to 32K tokens (22 web texts, 22 agent transcripts), one request each, so
+every document runs the 8,192-token chunks; scored at context 2,048 and above (229,813 positions in 41 documents).
+
+| Long context | 3-bit | 4-bit |
+|---|---|---|
+| KL to 16-bit with `--fast-prefill` | 0.0658 [0.0566, 0.0771] | 0.0397 [0.0342, 0.0466] |
+| Paired against the first build of the flag | +0.00095 [+0.00041, +0.00159] | +0.00079 [+0.00039, +0.00114] |
+| The same by context: 2K-8K / 8K-16K / 16K-32K | +0.0011 / +0.0008 / +0.0006 | +0.00084 / +0.00075 / +0.00065 |
+
+The cost of the flag does not grow with context up to 32K tokens.
+
+The 16-bit model differs from itself by KL 0.0142 when only the batch layout changes.
+
+### Limits
+
+- One card, one host. Your numbers depend on the card's power limit, its memory clock and the host.
+- Runs with the other card serving share the host's CPU and PCIe links with it.
+- Sampled replies (temperature 0.7) differ from run to run, and the drafter's hit rate moves with them.
+- The benchmark marks p99 values from 20 to 48 runs as rough, so this section lists medians for the time to first
+  token and the prefill speed. The p99 values are in the JSON files.
+
 ## r2.1 (7 December 2026)
 
 All numbers in this section come from the r2.1 release image on one AMD Radeon AI PRO R9700 at 300 W, measured on

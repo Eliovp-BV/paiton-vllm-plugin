@@ -7,7 +7,7 @@
 # --dry-run prints the docker command and starts nothing.
 # --gpu N picks the N-th R9700 (0 = the first by PCI address); the card is found by its PCI ids, not a fixed name.
 set -euo pipefail
-IMAGE=${PAITON_Q4_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1}
+IMAGE=${PAITON_Q4_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2}
 GPU=0 CACHE=${HOME}/paiton-models/qwen4-35b PORT=8000 DRY=0 ARGS=() MOUNTS=()
 while (($#)); do
   case $1 in

@@ -2,9 +2,11 @@
 
 # Paiton
 
-**Paiton makes local AI models run fast on the AMD Radeon AI PRO R9700.** Qwen4-35B-A3B answers at 333.6 tokens
-per second on one 32 GB card, reads a 23,560-token prompt at 9,624 tokens per second and takes up to 499,712 tokens of context
-(3-bit weights). It also reads images, opt-in with `--vision`.
+**Paiton makes local AI models run fast on the AMD Radeon AI PRO R9700.** On one 32 GB card Qwen4-35B-A3B reads
+prompts of about 6,000 to 24,000 tokens at more than 13,000 tokens per second with the opt-in `--fast-prefill` (3-bit
+and 4-bit weights), writes code at 407 tokens per second (4-bit, greedy, BetterBench code set)
+and takes 262,144 tokens of context per request (up to 499,712 with the 3-bit weights). It also reads images, opt-in
+with `--vision`.
 
 Chat and coding models run in regular vLLM with the Paiton plugin and our own GPU kernels, behind an OpenAI-compatible
 API. Image, video and 3D models come with an API, a command-line tool or a ComfyUI workflow. Each model has a
@@ -22,7 +24,8 @@ Docker launcher.
 
 Qwen4-35B-A3B now runs on one R9700 with 3-bit or 4-bit weights. One image holds both weight sets and our drafter,
 which is on by default. The 3-bit set is faster and takes longer prompts; the 4-bit set is closer to the 16-bit model.
-Add `--vision` to send images.
+Add `--prefix-cache` so that a prompt that starts like an earlier one reuses the cached part, `--vision` to send
+images, and `--fast-prefill` for faster prompt processing with slightly different output.
 
 ```bash
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
@@ -35,12 +38,19 @@ answer requests the original model refuses, including harmful ones; you are resp
 
 | One R9700, 300 W | 3-bit | 4-bit |
 | --- | --- | --- |
-| Decode, 1 / 8 requests (total for 8) | 333.6 / 677.7 tok/s | 310.1 / 614.3 tok/s |
-| Prompt reading, 23,560-token prompt | 9,624 tok/s | 9,387 tok/s |
+| Decode, 1 request, weighted (BetterBench) | 346.3 tok/s | 330.3 tok/s |
+| Decode, 1 / 8 requests at once (total) | 286.8 / 713.8 tok/s | 271.7 / 650.3 tok/s |
+| Prompt reading, 23,560-token prompt | 10,536 tok/s | 10,281 tok/s |
+| Prompt reading, `--fast-prefill`, 8K / 32K depth (5,906 / 23,560 tokens) | 13,275 / 13,285 tok/s | 13,111 / 13,106 tok/s |
+| Decode on code, 1 request, greedy (BetterBench code set) | 406.1 tok/s | 407.0 tok/s |
 | Context per request | 499,712 tokens | 262,144 tokens |
+| KV cache, default / `--fast-prefill` | 811,634 / 645,636 tokens | 582,656 / 421,840 tokens |
+
+Want faster prefill (13K+)? Your KV cache shrinks to 645,636 tokens (from 811,634) on the 3-bit set and to
+421,840 tokens (from 582,656) on the 4-bit set.
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
-[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1) ·
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2) ·
 [3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4) ·
 [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) ·
@@ -73,8 +83,8 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
-| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 333.6 tok/s, 499,712 tokens per request |
-| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 310.1 tok/s, 262,144 tokens per request |
+| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 346.3 tok/s, 499,712 tokens per request |
+| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 330.3 tok/s, 262,144 tokens per request |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
@@ -105,12 +115,14 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 7 December, Qwen4-35B-A3B r2.1 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1): image input with `--vision`,
-333.6 tok/s for one request and 677.7 for eight on the 3-bit set, a KV cache of 685,440 tokens, up to 499,712 tokens per
-request. [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261207-r2.1) ·
+**Latest release:** 9 December, Qwen4-35B-A3B r2.2 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2): prefill above 13,000 tok/s on
+prompts of about 6,000 to 24,000 tokens on both weight sets with the opt-in `--fast-prefill` (3-bit 13,275 tok/s at the 8K depth (5,906 tokens), 4-bit 13,111), code
+decode 407.0 tok/s (4-bit, 1 request, greedy, BetterBench code set), and opt-in prefix caching
+(`--prefix-cache`). [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2) ·
 [Model guide](models/Qwen4-35B-A3B/README.md).
 
-Before that, on 3 December: Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
+Before that, on 7 December: Qwen4-35B-A3B r2.1 (image input with `--vision`, 333.6 tok/s for one request on the
+3-bit set). Before that, on 3 December: Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
 speed: 252.6 tok/s for one request instead of 215.4; hosts below 120 GB keep speculative decoding with it). Also on
 3 December: Qwen3.8 27B image r8 (new 3-bit weights closer to the 16-bit model, faster first token in long
 conversations) and Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prompts with the default drafter on).
