@@ -1,0 +1,280 @@
+{
+ "schema": 2,
+ "betterbench_version": "0.6.0",
+ "corpus_version": "1.0",
+ "config": {
+  "temperature": 0.7,
+  "top_p": 0.95,
+  "top_k": 20,
+  "seed": 42,
+  "greedy": false,
+  "warmup": 3,
+  "runs_per_category": 20,
+  "unique_nonce": true,
+  "run_single_stream": false,
+  "concurrency_levels": [
+   1,
+   2,
+   4,
+   8
+  ],
+  "concurrency_requests": 48,
+  "run_concurrency": false,
+  "run_prefill": true,
+  "prefill_depths": [
+   2000,
+   8000,
+   16000,
+   32000,
+   64000
+  ],
+  "prefill_runs": 8,
+  "prefill_warmup": 2,
+  "prefill_max_tokens": 16,
+  "prefill_ctx_margin": 256,
+  "max_model_len": 32768,
+  "weights": {
+   "code": 0.3,
+   "reasoning": 0.2,
+   "prose": 0.15,
+   "json": 0.15,
+   "file_edit": 0.1,
+   "summarization": 0.1
+  },
+  "conf": 0.95,
+  "target_mde_pct": 1.0,
+  "ab_max_pairs": 200,
+  "ab_min_pairs": 12,
+  "timeout_s": 600.0
+ },
+ "env": {
+  "timestamp": "2026-12-11T11:28:56+0000",
+  "os": "Linux-6.17.0-1028-oem-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "model": "qwen4",
+  "gpu": {
+   "vendor": "amd",
+   "rocm_smi_productname": [
+    "device,Card Series,Card Model,Card Vendor,Card SKU,Subsystem ID,Device Rev,Node ID,GUID,GFX Version",
+    "card0,N/A,0x7551,Advanced Micro Devices Inc. [AMD/ATI],G287BP00,0x0626,0xc0,1,42713,gfx1201",
+    "card1,N/A,0x7551,Advanced Micro Devices Inc. [AMD/ATI],G287BP00,-0x67ff,0xc0,2,35240,gfx1201"
+   ],
+   "sclk_range_raw": [
+    "============================ ROCm System Management Interface ============================",
+    "================================= Show Valid sclk Range ==================================",
+    "GPU[0]\t\t: get_od_volt, Not supported on the given system",
+    "GPU[1]\t\t: get_od_volt, Not supported on the given system"
+   ]
+  },
+  "categories": [],
+  "notes": {
+   "runtime": "Paiton / vLLM 0.29",
+   "image": "r2.2",
+   "ROCm": "10",
+   "tp": "1",
+   "gpu": "R9700 300 W",
+   "args": "none",
+   "weights": "3bit",
+   "pass": 2
+  },
+  "corpus_hash": "44136fa355b3678a",
+  "max_model_len": 32768
+ },
+ "prefill": [
+  {
+   "target_depth": 2000,
+   "prompt_tokens": [
+    1501,
+    1523,
+    1508,
+    1548,
+    1549,
+    1532,
+    1522,
+    1533
+   ],
+   "ttft_ms": [
+    144.2816029302776,
+    146.56819007359445,
+    145.85229905787855,
+    155.5267550284043,
+    155.28322500176728,
+    147.32037903741002,
+    147.18841400463134,
+    147.13405701331794
+   ],
+   "pp_tps": [
+    10403.266733357133,
+    10391.067797420948,
+    10339.226805067916,
+    9953.271382260142,
+    9975.320901419782,
+    10399.104387390758,
+    10340.487804645478,
+    10419.06973217791
+   ],
+   "tokens_per_update": [],
+   "batched_runs": 0
+  },
+  {
+   "target_depth": 8000,
+   "prompt_tokens": [
+    5944,
+    5896,
+    5831,
+    5884,
+    5943,
+    5915,
+    5993,
+    5856
+   ],
+   "ttft_ms": [
+    568.284968030639,
+    565.8954040845856,
+    556.075134081766,
+    562.8493479453027,
+    567.9384510731325,
+    565.7839080085978,
+    570.3966099536046,
+    557.8654300188646
+   ],
+   "pp_tps": [
+    10459.54113584706,
+    10418.886524688425,
+    10485.993065718709,
+    10453.951881582001,
+    10464.162073848967,
+    10454.521445862887,
+    10506.724435980543,
+    10497.15520067622
+   ],
+   "tokens_per_update": [
+    1.5,
+    1.5
+   ],
+   "batched_runs": 0
+  },
+  {
+   "target_depth": 16000,
+   "prompt_tokens": [
+    11835,
+    11760,
+    11718,
+    11816,
+    11807,
+    11848,
+    11810,
+    11852
+   ],
+   "ttft_ms": [
+    1131.8779570283368,
+    1127.5891899131238,
+    1117.4374730326235,
+    1134.6846889937297,
+    1131.0484249843284,
+    1133.4207879845053,
+    1132.3197409510612,
+    1134.0496590128168
+   ],
+   "pp_tps": [
+    10456.074284785907,
+    10429.330207489893,
+    10486.492786212382,
+    10413.465621430709,
+    10438.98717259926,
+    10453.31100823428,
+    10429.916191411192,
+    10451.041456435949
+   ],
+   "tokens_per_update": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "batched_runs": 0
+  },
+  {
+   "target_depth": 32000,
+   "prompt_tokens": [
+    23651,
+    23393,
+    23516,
+    23627,
+    23519,
+    23660,
+    23602,
+    23465
+   ],
+   "ttft_ms": [
+    2274.903226061724,
+    2252.053500036709,
+    2269.0002949675545,
+    3607.6314829988405,
+    2264.032981940545,
+    2277.6881919708103,
+    2268.986889976077,
+    2251.3520430075005
+   ],
+   "pp_tps": [
+    10396.486201720427,
+    10387.40864709417,
+    10364.035673400504,
+    6549.172250919619,
+    10388.099549610546,
+    10387.725626099753,
+    10401.999281824343,
+    10422.625849600114
+   ],
+   "tokens_per_update": [
+    1.5,
+    1.5,
+    1.5,
+    1.5
+   ],
+   "batched_runs": 0
+  },
+  {
+   "target_depth": 64000,
+   "skipped": true,
+   "reason": "exceeds max context 32768 (needs ~64272 tok)",
+   "prompt_tokens": [],
+   "ttft_ms": [],
+   "pp_tps": [],
+   "tokens_per_update": [],
+   "batched_runs": 0
+  }
+ ],
+ "sample_gate": {
+  "rule": "n * min(pct, 100-pct) / 100 >= 5",
+  "under_sampled": [
+   {
+    "section": "prefill",
+    "key": 2000,
+    "metric": "pp_p99",
+    "n": 8,
+    "need": 500
+   },
+   {
+    "section": "prefill",
+    "key": 8000,
+    "metric": "pp_p99",
+    "n": 8,
+    "need": 500
+   },
+   {
+    "section": "prefill",
+    "key": 16000,
+    "metric": "pp_p99",
+    "n": 8,
+    "need": 500
+   },
+   {
+    "section": "prefill",
+    "key": 32000,
+    "metric": "pp_p99",
+    "n": 8,
+    "need": 500
+   }
+  ]
+ }
+}

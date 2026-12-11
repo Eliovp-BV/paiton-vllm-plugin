@@ -1,5 +1,93 @@
 # Qwen4-35B-A3B benchmarks
 
+## r2.3 (11 December 2026)
+
+All numbers in this section were measured on 11 December 2026 on the test machine's two AMD Radeon AI PRO R9700s at
+300 W, in one test that ran r2.2 and r2.3 side by side: the 3-bit set on one card and the 4-bit set on the other,
+started together, so both cards were serving during every part. Per weight set the test started four fresh servers
+through `run-qwen4-35b.sh`, one after the other: r2.2 without flags, r2.3 without flags, r2.3 with `--fast-prefill` and
+r2.2 with `--fast-prefill`. Every cell ran three times.
+
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3` @ `sha256:b2546799380b254547b0abdec47e877b67c4e8202d0c598f79b6cd1d36a7c95f`
+- Compared with: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`
+- Weights: the same revisions as r1 (below).
+- Benchmark: BetterBench 0.6.0, corpus v1.0, standard profile: temperature 0.7, top-p 0.95, top-k 20, seed 42. Every
+  request gets a unique prefix, so the prefix cache never helps. Thinking off (the server default).
+- Each cell shows the best pass, then all three passes in brackets. A pass marked \* had a GPU memory eviction, a
+  kernel compile or a host memory reclaim during it; the best pass is the highest one without a mark, or the highest
+  of all three when every pass has one.
+- Raw results: [3-bit](benchmarks/2026-12-11-r2.3/3bit/) and [4-bit](benchmarks/2026-12-11-r2.3/4bit/), one JSON file per
+  pass, cleaned the same way as for r1. Files starting with `r2.2-` are the r2.2 image in the same test.
+- The r2.2 numbers here come from this test and differ a little from the r2.2 section below, which ran on another day.
+
+### Several requests at once
+
+BetterBench 0.6.0 standard profile (temperature 0.7), no flags. 48 requests per level, spread over all eight
+categories without weights. Total is all output tokens divided by the wall time of the level.
+
+3-bit:
+
+| Requests | r2.3 total tok/s | r2.2 total tok/s |
+|---|---|---|
+| 1 | 287.8 (287.9\* / 287.8 / 287.7) | 286.8 (272.5\* / 261.3\* / 286.8\*) |
+| 2 | 418.9 (419.9\* / 418.9 / 418.8) | 404.3 (404.3\* / 379.6\* / 368.4\*) |
+| 4 | 567.3 (564.8\* / 562.9 / 567.3) | 560.1 (560.1\* / 486.4\* / 558.2\*) |
+| 8 | 813.0 (815.6\* / 813.0 / 785.2) | 715.2 (652.0\* / 709.3\* / 715.2\*) |
+
+4-bit:
+
+| Requests | r2.3 total tok/s | r2.2 total tok/s |
+|---|---|---|
+| 1 | 272.9 (272.6\* / 272.9 / 272.8) | 267.7 (258.6\* / 243.8\* / 267.7\*) |
+| 2 | 389.0 (384.6\* / 382.6 / 389.0) | 303.4 (303.0\* / 292.5\* / 303.4\*) |
+| 4 | 517.2 (517.3\* / 516.9 / 517.2) | 463.5 (462.0\* / 454.6\* / 463.5\*) |
+| 8 | 747.3 (733.6\* / 730.3 / 747.3) | 659.5 (656.4\* / 659.5\* / 608.8\*) |
+
+### Prefill
+
+BetterBench 0.6.0 prefill sweep: one request at a time, a new prompt each time (the prefix cache never hits),
+prompt tokens divided by the time to first token, tok/s. The 64K prompt ran with `--fast-prefill` only.
+
+| Weights, image and flags | 2K (1,527 tokens) | 8K (5,905 tokens) | 16K (11,813 tokens) | 32K (23,560 tokens) | 64K (47,027 tokens) |
+|---|---|---|---|---|---|
+| 3-bit, r2.3, no flags | 10,435 (10,325 / 10,366\* / 10,435) | 10,536 (10,514 / 10,529\* / 10,536) | 10,511 (10,493 / 10,514\* / 10,511) | 10,468 (10,446 / 10,479\* / 10,468) | not run |
+| 3-bit, r2.2, no flags | 10,317 (10,342\* / 10,366\* / 10,317) | 10,458 (10,446\* / 10,462\* / 10,458) | 10,436 (10,414\* / 10,445\* / 10,436) | 10,392 (10,312\* / 10,388\* / 10,392) | not run |
+| 3-bit, r2.3, `--fast-prefill` | 12,304 (12,304 / 12,188 / 12,152) | 13,663 (13,663 / 13,603 / 13,566) | 13,763 (13,763 / 13,704 / 13,662) | 13,830 (13,830 / 13,785 / 13,758) | 13,482 (13,482 / 13,448 / 13,430) |
+| 3-bit, r2.2, `--fast-prefill` | 11,783 (11,783 / 11,707 / 11,607) | 13,072 (13,072 / 13,036 / 13,028) | 13,099 (13,099 / 13,062 / 13,043) | 13,174 (13,174 / 13,150 / 13,151) | 12,842 (12,842 / 12,838 / 12,832) |
+| 4-bit, r2.3, no flags | 10,221 (10,168 / 10,221 / 10,204) | 10,451 (10,441 / 10,446 / 10,451) | 10,438 (10,438 / 10,435 / 10,431) | 10,393 (10,385 / 10,393 / 10,392) | not run |
+| 4-bit, r2.2, no flags | 10,162 (10,106\* / 10,162 / 10,114) | 10,356 (10,354\* / 10,356 / 10,353) | 10,340 (10,349\* / 10,336 / 10,340) | 10,290 (10,290\* / 10,284 / 10,290) | not run |
+| 4-bit, r2.3, `--fast-prefill` | 11,923 (11,923 / 11,870 / 11,904) | 13,461 (13,413 / 13,461 / 13,443) | 13,559 (13,559 / 13,551 / 13,555) | 13,676 (13,658 / 13,668 / 13,676) | 13,347 (13,347 / 13,332 / 13,339) |
+| 4-bit, r2.2, `--fast-prefill` | 11,443 (11,423 / 11,426 / 11,443) | 12,939 (12,923 / 12,934 / 12,939) | 12,972 (12,964 / 12,971 / 12,972) | 13,105 (13,092 / 13,087 / 13,105) | 12,797 (12,795 / 12,787 / 12,797) |
+
+### LocalMaxxing
+
+The LocalMaxxing speed test with `--fast-prefill` on both weight sets, lmx 0.1.66, three passes. Server command:
+`bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --fast-prefill` (add `--weights 4bit` for the 4-bit set). code-v1 and
+reasoning-v1 use the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs. Prefill cells: one
+request, a new prompt each time, prefix caching off, time to first token measured at the client.
+
+| Test | 3-bit tok/s | 4-bit tok/s |
+|---|---|---|
+| code-v1 | 405.9 (405.9 / 383.2 / 404.2) | 379.3 (379.3 / 378.9 / 376.6) |
+| reasoning-v1 | 375.6 (375.6 / 359.7 / 342.7) | 338.6 (338.6 / 334.5 / 327.0) |
+| Prefill, 8K (8,193 tokens) | 13,379 (13,372\* / 13,309 / 13,379) | 13,232 (13,232 / 13,199 / 13,168) |
+| Prefill, 16K (16,211 tokens) | 13,797 (13,751\* / 13,767 / 13,797) | 13,663 (13,663 / 13,643 / 13,649) |
+| Prefill, 32K (32,265 tokens) | 13,731 (13,716\* / 13,682 / 13,731) | 13,602 (13,595 / 13,599 / 13,602) |
+| Prefill, 64K (64,355 tokens) | 13,296 (13,287\* / 13,265 / 13,296) | 13,254 (13,254 / 13,233 / 13,220) |
+| Prefill, 128K (128,521 tokens) | 12,602 (12,611\* / 12,585 / 12,602) | 12,558 (12,548 / 12,558 / 12,552) |
+
+### KV cache
+
+| Flags | 3-bit KV cache (tokens) | 4-bit KV cache (tokens) |
+|---|---|---|
+| none | 812,695 | 582,656 |
+| `--fast-prefill` | 646,686 | 421,840 |
+| `--prefix-cache` | 757,865 | 515,831 |
+
+r2.2 had 811,634 tokens on 3-bit without flags and 645,636 with `--fast-prefill`; the 4-bit sizes are the same.
+The prefix-cache reuse test, host RAM and the accuracy check with `--fast-prefill` are in the
+[r2.3 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3).
+
 ## r2.2 (9 December 2026)
 
 All numbers in this section were measured on 9 December 2026 on one AMD Radeon AI PRO R9700 at 300 W, each part on a
