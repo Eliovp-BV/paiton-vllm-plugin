@@ -32,6 +32,8 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
 ```
 
+The server answers on this machine only (127.0.0.1:8000). To serve other machines, add `--listen 0.0.0.0 --api-key KEY`.
+
 Two low-refusal weight sets run in the same image (`--weights 3bit-lowrefusal`, `--weights 4bit-lowrefusal`). They
 answer requests the original model refuses, including harmful ones; you are responsible for how you use them. See
 [Low-refusal weights](models/Qwen4-35B-A3B/README.md#low-refusal-weights).
@@ -39,18 +41,18 @@ answer requests the original model refuses, including harmful ones; you are resp
 | One R9700, 300 W | 3-bit | 4-bit |
 | --- | --- | --- |
 | Decode, 1 request, weighted (BetterBench) | 346.3 tok/s | 330.3 tok/s |
-| Decode, 1 / 8 requests at once (total) | 286.8 / 713.8 tok/s | 271.7 / 650.3 tok/s |
-| Prompt reading, 23,560-token prompt | 10,536 tok/s | 10,281 tok/s |
-| Prompt reading, `--fast-prefill`, 8K / 32K depth (5,906 / 23,560 tokens) | 13,275 / 13,285 tok/s | 13,111 / 13,106 tok/s |
+| Decode, 1 / 8 requests at once (total) | 287.8 / 813.0 tok/s | 272.9 / 747.3 tok/s |
+| Prompt reading, 23,560-token prompt | 10,468 tok/s | 10,393 tok/s |
+| Prompt reading, `--fast-prefill`, 8K / 32K depth (5,906 / 23,560 tokens) | 13,663 / 13,830 tok/s | 13,461 / 13,676 tok/s |
 | Decode on code, 1 request, greedy (BetterBench code set) | 406.1 tok/s | 407.0 tok/s |
 | Context per request | 499,712 tokens | 262,144 tokens |
-| KV cache, default / `--fast-prefill` | 811,634 / 645,636 tokens | 582,656 / 421,840 tokens |
+| KV cache, default / `--fast-prefill` | 812,695 / 646,686 tokens | 582,656 / 421,840 tokens |
 
-Want faster prefill (13K+)? Your KV cache shrinks to 645,636 tokens (from 811,634) on the 3-bit set and to
+Want faster prefill (13K+)? Your KV cache shrinks to 646,686 tokens (from 812,695) on the 3-bit set and to
 421,840 tokens (from 582,656) on the 4-bit set.
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
-[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2) ·
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3) ·
 [3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4) ·
 [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) ·
@@ -115,13 +117,16 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 9 December, Qwen4-35B-A3B r2.2 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2): prefill above 13,000 tok/s on
-prompts of about 6,000 to 24,000 tokens on both weight sets with the opt-in `--fast-prefill` (3-bit 13,275 tok/s at the 8K depth (5,906 tokens), 4-bit 13,111), code
-decode 407.0 tok/s (4-bit, 1 request, greedy, BetterBench code set), and opt-in prefix caching
-(`--prefix-cache`). [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2) ·
-[Model guide](models/Qwen4-35B-A3B/README.md).
+**Latest release:** 11 December, Qwen4-35B-A3B r2.3 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3): a fix for `--prefix-cache`,
+where long replies could fall into an endless repeat ([issue 37](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/37)), faster prompt reading (13,830 tok/s
+on a 23,560-token prompt with `--fast-prefill` on the 3-bit set) and decode (813.0 tok/s at 8 requests on 3-bit,
+389.0 tok/s at 2 requests on 4-bit instead of 303.4), a prompt cached with `--prefix-cache` reusable after more new prompts
+(four on the 3-bit set, three on the 4-bit set, instead of one), the launcher answers on 127.0.0.1
+unless you add `--listen 0.0.0.0 --api-key KEY`, and backported vLLM fixes for 20 security advisories.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3) · [Model guide](models/Qwen4-35B-A3B/README.md).
 
-Before that, on 7 December: Qwen4-35B-A3B r2.1 (image input with `--vision`, 333.6 tok/s for one request on the
+Before that, on 9 December: Qwen4-35B-A3B r2.2 (prefill above 13,000 tok/s with the opt-in `--fast-prefill`, code
+decode 407.0 tok/s, opt-in prefix caching with `--prefix-cache`). On 7 December: Qwen4-35B-A3B r2.1 (image input with `--vision`, 333.6 tok/s for one request on the
 3-bit set). Before that, on 3 December: Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
 speed: 252.6 tok/s for one request instead of 215.4; hosts below 120 GB keep speculative decoding with it). Also on
 3 December: Qwen3.8 27B image r8 (new 3-bit weights closer to the 16-bit model, faster first token in long
@@ -129,6 +134,7 @@ conversations) and Inkling 2 Mini v1.4.1 (the SSD prompt cache now restores prom
 v1.4.1 follows v1.4.0 of 2 December (on 16 GB cards the first token after a 32K-token prompt comes
 after 13 s instead of 24; the prompt cache in system memory works with the drafter; large images are scaled down
 instead of refused).
+[r2.2 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2) ·
 [27B release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen38-rocm102-vllm032-20261202-r8) ·
 [v1.4.1 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.1) ·
 [v1.4.0 release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/inkling-2-mini-rdna4-v1.4.0) ·

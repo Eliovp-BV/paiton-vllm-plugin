@@ -4,13 +4,15 @@
 0.29 on ROCm 10 with the Paiton plugin and our own HIP kernels. It is regular vLLM with a plugin, not a custom engine.
 There are two weight sets in one container image, and our drafter Paiton-Q4-35B-Draft is on by default. Image input is
 opt-in with `--vision`. Prefix caching is opt-in with `--prefix-cache`: a prompt that starts like a recent one reuses the cached part. With the opt-in `--fast-prefill` the server reads prompts of about 6,000 to 24,000 tokens at
-more than 13,000 tokens per second on both weight sets, at the cost of a smaller KV cache ([Fast
+13,461 to 13,830 tokens per second on both weight sets, at the cost of a smaller KV cache ([Fast
 prefill](#fast-prefill-opt-in-lossy)).
 
 | Weight set | Decode, 1 request, weighted | Total, 4 / 8 requests at once | Prefill with `--fast-prefill`, 8K / 32K depth (5,906 / 23,560 tokens) | Closeness to the 16-bit model | Download |
 |---|---|---|---|---|---|
-| 3-bit (default) | 346.3 tok/s | 561.0 / 713.8 tok/s | 13,275 / 13,285 tok/s | KL 0.059 | 41.2 GB |
-| 4-bit | 330.3 tok/s | 492.0 / 650.3 tok/s | 13,111 / 13,106 tok/s | KL 0.035 | 44.6 GB |
+| 3-bit (default) | 346.3 tok/s* | 567.3 / 813.0 tok/s | 13,663 / 13,830 tok/s | KL 0.059 | 41.2 GB |
+| 4-bit | 330.3 tok/s* | 517.2 / 747.3 tok/s | 13,461 / 13,676 tok/s | KL 0.035 | 44.6 GB |
+
+\* Measured on r2.2; r2.3 is 0.3 to 1.9 % faster at one request in the r2.3 test ([Several requests at once](#several-requests-at-once)).
 
 The fastest start, from a checkout of this repository:
 
@@ -21,7 +23,8 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh
 The first start downloads the 3-bit weights (41.2 GB) into `~/paiton-models/qwen4-35b` and checks every file
 against its checksum. Later starts reuse them. Before it takes requests the server answers a short set of
 start-up requests (1 to 8 at once), so the first real requests run at full speed; it is ready when it prints
-`Paiton Qwen4-35B-A3B: ready on port 8000`, and `docker ps` then shows the container as healthy.
+`Paiton Qwen4-35B-A3B: ready on port 8000`, and `docker ps` then shows the container as healthy. The server answers
+on this machine only (127.0.0.1); to serve other machines, see [Use the server](#use-the-server).
 
 [Which flags](#which-flags) · [Which command](#which-command-do-i-run) · [Requirements](#requirements) · [Use the server](#use-the-server) ·
 [Speed](#speed) · [Context](#context-and-kv-cache) · [Prefix caching](#prefix-caching) · [Image input](#image-input) · [Accuracy](#accuracy) ·
@@ -35,16 +38,15 @@ BetterBench prefill sweep at its 8K, 16K and 32K depths (prompts of 5,906 to 23,
 
 | Flags | Prompt reading, 6K-24K tokens (tok/s) | KV cache (tokens) | Host RAM | Output | Pick this for |
 |---|---|---|---|---|---|
-| none | 10,536-10,742 / 10,281-10,499 | 811,634 / 582,656 | 32 GB (about 25 GiB in use)¹ | the same tokens as r2.1 for one request | chat, code and tools |
-| `--fast-prefill` | 13,273-13,285 / 13,106-13,111 | 645,636 / 421,840 | 32 GB (about 25 GiB in use) | lossy: replies differ slightly (KL to the 16-bit model 0.0617 / 0.0385 instead of 0.0593 / 0.0349) | new long prompts: documents, code bases |
-| `--prefix-cache` | not measured | 757,865 / 515,831 | not measured | a reply after a cache hit is the same as for the prompt sent new; it can differ from a server without the flag in the last bits | repeated prefixes: agent loops, long chats |
-| `--prefix-cache --fast-prefill` | 12,470-12,616 / 12,244-12,426 | 756,021 / 515,831 | not measured | lossy, as `--fast-prefill` (KL not measured) | prompts that come back; faster than `--prefix-cache` alone² |
+| none | 10,468-10,536 / 10,393-10,451 | 812,695 / 582,656 | 32 GB (about 25 GiB in use)¹ | the same tokens as r2.1 for one request | chat, code and tools |
+| `--fast-prefill` | 13,663-13,830 / 13,461-13,676 | 646,686 / 421,840 | 32 GB (about 25 GiB in use) | lossy: replies differ slightly (r2.2 KL to the 16-bit model 0.0617 / 0.0385 instead of 0.0593 / 0.0349; r2.3 adds +0.0010 on 3-bit, no significant change on GSM8K or HumanEval) | new long prompts: documents, code bases |
+| `--prefix-cache` | not measured | 757,865 / 515,831 | 32 GB (about 25 GiB in use)¹ | a reply after a cache hit is the same as for the prompt sent new; it can differ from a server without the flag in the last bits | repeated prefixes: agent loops, long chats |
+| `--prefix-cache --fast-prefill` | 12,470-12,616 / 12,244-12,426 | 756,021 / 515,831 | 32 GB (about 25 GiB in use)¹ | lossy, as `--fast-prefill` (KL not measured) | prompts that come back; faster than `--prefix-cache` alone² |
 | `--vision` | not measured | 701,294 / 476,160 | 32 GB (about 27 GiB in use)¹ | adds image input, up to 8 images per request | images in the prompt |
 | `--low-ram` | not measured | 811,634 / 582,656 | 16 GB (about 5 GiB in use)³ | the same tokens as without it; decode 5 to 8 % slower⁴ | 16 to 24 GB of host RAM |
 | `--low-ram --fast-prefill` | not measured | 645,636 / 420,836 | 16 GB (about 5 GiB in use)³ | lossy, as `--fast-prefill`; decode speed not measured | 16 to 24 GB of host RAM and long prompts |
 
-¹ Measured on the r2.1 image. This image with `--fast-prefill` used 25.0 GiB (3-bit) and 25.2 GiB (4-bit) at most
-in a container limited to 32 GB.
+¹ Measured on the r2.1 image, the `--prefix-cache` rows on the r2.3 image. In the r2.3 tests the server used at most 25.2 GiB of host RAM on both weight sets, without flags and with `--fast-prefill`, `--prefix-cache` or both; r2.2 in the same tests used the same within 0.1 GiB.
 
 ² On the 3-bit set, `--prefix-cache --fast-prefill` read a new 43,437-token prompt in 3.74 s against 4.40 s with `--prefix-cache` alone (15 % faster), and a cache hit in 0.55 s against 0.60 s (one run each); the KV cache is about the same (756,021 against 757,865 tokens). On the 4-bit set, three new prompts of 43,307 to 43,437 tokens took 3.74 s with both flags against 4.42 s with `--prefix-cache` alone (median of 3, 15 % faster); the KV cache is the same (515,831 tokens). With both flags the server keeps the 2,048-token chunks of `--prefix-cache`; the 8-bit
 paths stay on.
@@ -64,17 +66,18 @@ Every command starts with `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh`.
 | I want ... | Add | What I get |
 |---|---|---|
 | The fastest chat and code | nothing | 3-bit, drafter on, 499,712-token window, up to 8 requests |
-| Long prompts that come back (agents, a document asked about again) | `--prefix-cache` | a prompt that starts like a recent one reuses the cached part; a smaller KV cache (6.6 % on the 3-bit set, 11.5 % on the 4-bit set) ([Prefix caching](#prefix-caching)) |
+| Long prompts that come back (agents, a document asked about again) | `--prefix-cache` | a prompt that starts like a recent one reuses the cached part; a smaller KV cache (6.7 % on the 3-bit set, 11.5 % on the 4-bit set) ([Prefix caching](#prefix-caching)) |
 | The most accurate answers | `--weights 4bit` | 4-bit, drafter on, 262,144-token window |
 | Thinking on by default | `--thinking on` | the model's own thinking default for requests that do not set it |
 | Fewer refusals | `--weights 3bit-lowrefusal` or `--weights 4bit-lowrefusal` | the same model with most refusals removed ([Low-refusal weights](#low-refusal-weights)) |
-| The fastest prompt processing (13K+ tok/s), output slightly different | `--fast-prefill` | 3-bit: 13,275 tok/s at the 8K depth (5,906 tokens), 4-bit: 13,111; the KV cache shrinks to 645,636 tokens (from 811,634) on the 3-bit set and to 421,840 (from 582,656) on the 4-bit set ([Fast prefill](#fast-prefill-opt-in-lossy)) |
+| The fastest prompt processing (13K+ tok/s), output slightly different | `--fast-prefill` | 3-bit: 13,663 tok/s at the 8K depth (5,906 tokens), 4-bit: 13,461; the KV cache shrinks to 646,686 tokens (from 812,695) on the 3-bit set and to 421,840 (from 582,656) on the 4-bit set ([Fast prefill](#fast-prefill-opt-in-lossy)) |
 | Images in the prompt | `--vision` | image input, up to 8 images per request ([Image input](#image-input)) |
 | The second R9700 in the machine | `--gpu 1` | the same server on the next card (cards are counted by PCI address) |
+| Requests from other machines | `--listen 0.0.0.0 --api-key KEY` | the API on every network interface of the host, with a key ([Use the server](#use-the-server)) |
 
 Add `--dry-run` to any command to print the docker command without starting anything. To see the settings and
 the vLLM command the image would run, pass the options to the image itself:
-`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2 --dry-run --weights 4bit`
+`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3 --dry-run --weights 4bit`
 (it needs no GPU).
 
 ## Requirements
@@ -105,7 +108,20 @@ curl http://localhost:8000/v1/chat/completions -H 'Content-Type: application/jso
 
 Thinking is off unless a request asks for it. To turn it on for one request, add
 `"chat_template_kwargs": {"enable_thinking": true}`. Tool calls use the OpenAI `tools` field; the server parses the
-model's tool calls (`--enable-auto-tool-choice`, `qwen4` parser). Add `--api-key KEY` to require a key.
+model's tool calls (`--enable-auto-tool-choice`, `qwen4` parser).
+
+The launcher publishes the API port on 127.0.0.1, so only programs on the same machine can reach it. To serve other
+machines, start with `--listen 0.0.0.0 --api-key KEY`: the port is then open on every network interface of the host,
+and each request has to send the key (`-H 'Authorization: Bearer KEY'`). `--api-key KEY` alone also works, and
+requires the key on this machine too.
+
+A web page in a browser can't call the API directly: since r2.3 the server sends no cross-origin (CORS) headers, so
+the browser blocks the answer (r2.2 allowed every origin). Programs, and web apps that call the API from their own
+server, are not affected.
+
+Since r2.3 the server refuses a request (HTTP 400) with more than 128 `stop_token_ids`, more than 128 `bad_words`, or
+more than 1,024 conversations on `/v1/chat/completions/batch`, and a request that sets `mm_processor_kwargs` or
+`media_io_kwargs`. The scale-out routes (`/inference/v1/generate` and the render and derender routes) are off.
 
 Images work after a start with `--vision` ([Image input](#image-input)). Video input is not part of this release.
 
@@ -119,6 +135,7 @@ One R9700 at 300 W on a PCIe 4.0 x16 slot, a fresh server per run, thinking off 
 BetterBench 0.6.0 standard profile (temperature 0.7, top-p 0.95, top-k 20), no flags. 3 warm-up runs, then 20
 measured runs per category; speed is the median per-run decode speed. Tokens per update is how many tokens arrive
 together in one stream update with the drafter on. First token is the median. Both cards of the test machine were serving during these runs.
+Measured on r2.2. In the r2.3 test, r2.3 was 0.3 to 1.9 % faster than r2.2 at one request ([Several requests at once](#several-requests-at-once)).
 
 | Category | Weight | 3-bit tok/s | 3-bit tokens per update | 3-bit first token | 4-bit tok/s | 4-bit tokens per update | 4-bit first token |
 |---|---|---|---|---|---|---|---|
@@ -135,21 +152,21 @@ together in one stream update with the drafter on. First token is the median. Bo
 ### Several requests at once
 
 BetterBench 0.6.0 standard profile (temperature 0.7), no flags. 48 requests per level, spread over all eight
-categories without weights. Total is all output tokens divided by the wall time of the level. One card was serving
-and the other idle during these runs. "Before" is the same build without this release's decode changes, measured in
-the same run.
+categories without weights. Total is all output tokens divided by the wall time of the level. r2.2 and r2.3 ran in
+one test on the same machine, one fresh server per image and mode; the 3-bit set on one card and the 4-bit set on
+the other, started together. Each cell ran three times; the table shows the best run.
 
-| Requests | 3-bit total tok/s | 3-bit before | 3-bit per request | 3-bit first token | 4-bit total tok/s | 4-bit before | 4-bit per request | 4-bit first token |
-|---|---|---|---|---|---|---|---|---|
-| 1 | 286.8 | 271.1 | 372.7 | 52 ms | 271.7 | 259.3 | 354.3 | 58 ms |
-| 2 | 403.7 | 395.8 | 263.4 | 72 ms | 306.6 | 351.5 | 183.1 | 78 ms |
-| 4 | 561.0 | 558.0 | 192.9 | 84 ms | 492.0 | 497.7 | 159.7 | 88 ms |
-| 8 | 713.8 | 714.6 | 126.7 | 101 ms | 650.3 | 647.1 | 116.9 | 108 ms |
+| Requests | 3-bit r2.3 total tok/s | 3-bit r2.2 | 4-bit r2.3 total tok/s | 4-bit r2.2 |
+|---|---|---|---|---|
+| 1 | 287.8 | 286.8 | 272.9 | 267.7 |
+| 2 | 418.9 | 404.3 | 389.0 | 303.4 |
+| 4 | 567.3 | 560.1 | 517.2 | 463.5 |
+| 8 | 813.0 | 715.2 | 747.3 | 659.5 |
 
 ### Decode on fixed prompts, one request, greedy
 
-Temperature 0, one request at a time, no flags, a fresh server per run. Both cards of the test machine were serving during these runs. On these 14
-replies the token ids are the same as without this release's decode changes.
+Temperature 0, one request at a time, no flags, a fresh server per run. Both cards of the test machine were serving during these runs. Measured
+on r2.2; on these 14 replies the token ids are the same as without r2.2's decode changes.
 
 | Prompt | Output tokens | 3-bit tok/s | 4-bit tok/s |
 |---|---|---|---|
@@ -160,18 +177,25 @@ replies the token ids are the same as without this release's decode changes.
 ### Prefill
 
 BetterBench 0.6.0 prefill sweep: one request at a time, a new prompt each time (the prefix cache never hits),
-prompt tokens divided by the time to first token. One run per row. Both cards of the test machine were serving during these runs.
+prompt tokens divided by the time to first token. The r2.3 and r2.2 rows: best of 3 in the r2.3 test (both cards
+serving, one weight set each). The r2.1 and `--prefix-cache --fast-prefill` rows were measured on r2.2, one run per row.
 
 | Weights and flags | 2K (1,528 tokens) | 8K (5,906 tokens) | 16K (11,813 tokens) | 32K (23,560 tokens) | 64K (47,028 tokens) |
 |---|---|---|---|---|---|
 | r2.1, 3-bit | 10,005 | 9,911 | 9,752 | 9,624 | 9,421 |
-| 3-bit, no flags | 10,650 | 10,742 | 10,664 | 10,536 | 10,311 |
-| 3-bit, `--fast-prefill` | 11,893 | 13,275 | 13,273 | 13,285 | 12,941 |
-| 3-bit, `--prefix-cache --fast-prefill` | 11,828 | 12,616 | 12,607 | 12,470 | 12,260 |
+| 3-bit, no flags, r2.2 | 10,317 | 10,458 | 10,436 | 10,392 | 10,311 |
+| 3-bit, no flags, r2.3 | 10,435 | 10,536 | 10,511 | 10,468 | not run |
+| 3-bit, `--fast-prefill`, r2.2 | 11,783 | 13,072 | 13,099 | 13,174 | 12,842 |
+| 3-bit, `--fast-prefill`, r2.3 | 12,304 | 13,663 | 13,763 | 13,830 | 13,482 |
+| 3-bit, `--prefix-cache --fast-prefill` (r2.2) | 11,828 | 12,616 | 12,607 | 12,470 | 12,260 |
 | r2.1, 4-bit | 9,780 | 9,728 | 9,559 | 9,387 | 9,263 |
-| 4-bit, no flags | 10,361 | 10,499 | 10,424 | 10,281 | 10,166 |
-| 4-bit, `--fast-prefill` | 11,602 | 13,111 | 13,110 | 13,106 | 12,813 |
-| 4-bit, `--prefix-cache --fast-prefill` | 11,543 | 12,426 | 12,376 | 12,244 | 12,067 |
+| 4-bit, no flags, r2.2 | 10,162 | 10,356 | 10,340 | 10,290 | 10,166 |
+| 4-bit, no flags, r2.3 | 10,221 | 10,451 | 10,438 | 10,393 | not run |
+| 4-bit, `--fast-prefill`, r2.2 | 11,443 | 12,939 | 12,972 | 13,105 | 12,797 |
+| 4-bit, `--fast-prefill`, r2.3 | 11,923 | 13,461 | 13,559 | 13,676 | 13,347 |
+| 4-bit, `--prefix-cache --fast-prefill` (r2.2) | 11,543 | 12,426 | 12,376 | 12,244 | 12,067 |
+
+The r2.2 64K no-flag cells are from the r2.2 release test (one run each).
 
 With `--prefix-cache` and `--fast-prefill` together the server keeps chunks of 2,048 tokens, so that row is slower
 than `--fast-prefill` alone; the 8-bit paths stay on.
@@ -179,15 +203,15 @@ than `--fast-prefill` alone; the 8-bit paths stay on.
 ### Long prompts
 
 LocalMaxxing's prefill cells with `--fast-prefill`: one request, a new prompt each time, prefix caching off, time to
-first token measured at the client. Both cards of the test machine were serving during these runs (one weight set on each).
+first token measured at the client. Both cards of the test machine were serving during these runs (one weight set on each). Best of 3.
 
 | Prompt | 3-bit tok/s | 3-bit first token | 4-bit tok/s | 4-bit first token |
 |---|---|---|---|---|
-| 8K (8,194 tokens) | 12,751 | 0.64 s | 12,943 | 0.63 s |
-| 16K (16,212 tokens) | 13,233 | 1.23 s | 13,365 | 1.21 s |
-| 32K (32,266 tokens) | 13,158 | 2.45 s | 13,226 | 2.44 s |
-| 64K (64,356 tokens) | 12,768 | 5.04 s | 12,824 | 5.02 s |
-| 128K (128,522 tokens) | 12,136 | 10.59 s | 12,163 | 10.57 s |
+| 8K (8,193 tokens) | 13,379 | 0.61 s | 13,232 | 0.62 s |
+| 16K (16,211 tokens) | 13,797 | 1.18 s | 13,663 | 1.19 s |
+| 32K (32,265 tokens) | 13,731 | 2.35 s | 13,602 | 2.37 s |
+| 64K (64,355 tokens) | 13,296 | 4.84 s | 13,254 | 4.86 s |
+| 128K (128,521 tokens) | 12,602 | 10.20 s | 12,558 | 10.23 s |
 
 ### Other timings
 
@@ -197,20 +221,62 @@ first token measured at the client. Both cards of the test machine were serving 
 
 ### LocalMaxxing
 
-The full LocalMaxxing speed test with `--fast-prefill` on both weight sets, lmx 0.1.66. Matrix results on the site: [3-bit](https://www.localmaxxing.com/en/inference-benchmarks/cmxg4ag50001ztb013vw675fz), [4-bit](https://www.localmaxxing.com/en/inference-benchmarks/cmxg4dbnj002rtb01z8l4crpe).
-Server command: `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --fast-prefill` (add `--weights 4bit` for the 4-bit set). Both cards of the test machine were serving during these runs (one weight set on each).
+The full LocalMaxxing speed test with `--fast-prefill` on both weight sets, lmx 0.1.66.
+Server command: `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --fast-prefill` (add `--weights 4bit` for the 4-bit set). Both cards of the test machine were serving during these runs (one weight set on each). Best of 3.
 
 | Test | Settings | 3-bit | 4-bit |
 |---|---|---|---|
-| code-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 410.8 tok/s | 346.2 tok/s |
-| reasoning-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 350.8 tok/s | 326.1 tok/s |
-| Matrix, decode, 1 user | context 0, 30 s, up to 8,192 tokens, the site's prompt at the server's default sampling | 230.7 tok/s | 212.6 tok/s |
-| Matrix, decode, 2 users | context 0, 30 s, up to 8,192 tokens, the site's prompt at the server's default sampling | 348.6 tok/s | 278.0 tok/s |
-| Matrix, decode, 4 users | context 0, 30 s, up to 8,192 tokens, the site's prompt at the server's default sampling | 533.4 tok/s | 511.6 tok/s |
+| code-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 405.9 tok/s | 379.3 tok/s |
+| reasoning-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 375.6 tok/s | 338.6 tok/s |
 
 The same run's prefill cells are in [Long prompts](#long-prompts).
 
-### What changed since r2.1
+### What changed since r2.2
+
+- Fix for `--prefix-cache` ([issue 37](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/37)): long replies could fall into an endless repeat (for example
+  "ualualual...") until `max_tokens`, and a follow-up chat turn could start from a wrong cached state. The cause was
+  the recurrent state that the server saves at each 2,048-token block boundary after a speculative-decoding step:
+  vLLM's save assumes one state copy per drafted token, while our recurrent layers keep the state in two pages, so
+  after some steps the save took the wrong page. r2.3 saves that state from both pages. On the r2.3 image with `--prefix-cache`, 30 long replies on the 4-bit set (up to 48,000 tokens each, 6 at a
+  time) and 15 on the 3-bit set (up to 24,000 tokens) ran without a loop. Servers without
+  `--prefix-cache` were not affected.
+- Faster prompt reading with `--fast-prefill`: the 8-bit matrix products of the prompt pass use larger tiles at
+  8,192-token chunks. The results are the same bits as before. On a 23,560-token prompt this saves about 24 ms on
+  both weight sets (about 32 ms at 32,768 tokens).
+- Faster prompt reading in every mode: the drafter reads the context rows of a prompt chunk in one kernel launch per
+  layer instead of one per segment. The results are the same bits as before.
+- With `--fast-prefill`, the hyper-connection up-projection and mix between layers also rebuild their normalized
+  input from 8-bit codes. In an earlier check on the 3-bit set, this change alone added 0.0010 to KL against the
+  16-bit model (paired difference +0.0011 [+0.0003, +0.0018]; r2.2 with `--fast-prefill` measured 0.0617 on 3-bit
+  and 0.0385 on 4-bit; KL was not re-measured on the combined r2.3 image). With thinking on, the flag scored GSM8K 93.8 % and HumanEval 94.5 % on the 3-bit set (against 94.0 % and 95.1 % on r2.2 with the flag; 400 and 164 problems) and 94.2 % and 95.7 % on the 4-bit set (against 94.2 % and 98.2 %); on 50 long-context GSM8K prompts (about 23,500 tokens), 94.0 % against 92.0 % on 3-bit and 92.0 % against 94.0 % on 4-bit (no significant difference, every McNemar p >= 0.29).
+  Without `--fast-prefill` the output is the same as before.
+- Faster decode: the small matrix products of the decode step (up to 128 rows) run on a faster kernel with the same
+  results (0.3 to 1.9 % faster at one request in the r2.3 test).
+- Faster decode with several requests at once: a new draft-budget allocator shares a 32-row draft budget across
+  active requests by drafter confidence instead of giving every request the same fixed draft count. Requests the
+  drafter predicts well get more draft tokens and hard requests get fewer. Single-request decode and KV cache size
+  are unchanged.
+- With 2 requests at once on the 4-bit set, total decode goes from 303.4 to 389.0 tok/s in the r2.3 test (+28.2 %,
+  best of 3; [Several requests at once](#several-requests-at-once); without the other decode changes, the draft-cut
+  fix alone raised this cell from 306.7 to 368.5 tok/s). The fix is in the draft cut that r2.2 added (the drafter
+  drops the rest of a draft once its confidence falls below 0.2).
+- With `--prefix-cache`, the fixed save costs decode speed: 1.1 to 2.6 % at 1 to 4 requests at once, measured
+  against an r2.3 build without the fix. Without `--prefix-cache`, decode speed is unchanged.
+- The speculative-decoding metadata of a step is reused with up to 8 requests at once; r2.2 reused it with one
+  request only.
+- With `--prefix-cache`, a long prompt stays in the cache after more new prompts: after four on the 3-bit set and
+  three on the 4-bit set, against one in r2.2 ([Prefix caching](#prefix-caching)). The KV cache is the same size.
+- The launcher publishes the API port on 127.0.0.1 by default. Add `--listen 0.0.0.0 --api-key KEY` to serve other
+  machines ([Use the server](#use-the-server)).
+- vLLM fixes, backported from upstream vLLM: 17 for 20 security advisories that affect vLLM 0.29, and one for image
+  prompts with `--prefix-cache`. The server no longer answers cross-origin browser requests, and some request limits
+  are new ([Use the server](#use-the-server), [Image input](#image-input)). The full list is in the
+  [release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3).
+- KV cache sizes match r2.2 (and are about 1,050 tokens larger on the 3-bit set with no flags or `--fast-prefill`).
+  Without flags, 19 full-length replies, 16 greedy replies and 14 structured-output and stop-sequence cases sent one
+  at a time had the same token ids on r2.3 as on r2.2 ([Accuracy](#accuracy)).
+
+### What changed in r2.2
 
 - New opt-in flag `--fast-prefill` ([Fast prefill](#fast-prefill-opt-in-lossy)): prompts in chunks of 8,192 tokens
   instead of 2,048 and more of the prompt pass in 8 bits. 3-bit: 13,275 tok/s at the 8K depth (5,906 tokens) and 13,285
@@ -238,9 +304,9 @@ Compared with our earlier releases (same benchmark):
 | | Qwen4-35B-A3B 3-bit, 1 card | Qwen3.8 Flash Next 3-bit, 2 cards | Qwen3.8-27B 3-bit, 1 card |
 |---|---|---|---|
 | Decode, 1 request, weighted | 346.3 | 287.2 | 174.3 (262K mode) |
-| Total, 4 / 8 requests at once | 561.0 / 713.8 | 552.5 / 712.2 | - |
+| Total, 4 / 8 requests at once | 567.3 / 813.0 | 552.5 / 712.2 | - |
 | Prefill | 64K 10,311 (47,028 tokens) | 64K 8,392 | 2K-64K 3,536-3,856 (long-kv4 mode) |
-| KV capacity, tokens | 811,634 (fp8 QSA pages) | about 542K (bf16, 2 cards) | 628,877 (long-kv4 mode) |
+| KV capacity, tokens | 812,695 (fp8 QSA pages) | about 542K (bf16, 2 cards) | 628,877 (long-kv4 mode) |
 
 ## Context and KV cache
 
@@ -250,14 +316,14 @@ the flags:
 
 | KV cache in tokens (fp8 QSA pages), as the server log prints it (`GPU KV cache size`) | 3-bit | 4-bit |
 |---|---|---|
-| No flags | 811,634 (r2.1 688,562) | 582,656 (r2.1 464,896) |
-| `--fast-prefill` | 645,636 | 421,840 |
+| No flags | 812,695 (r2.2 811,634, r2.1 688,562) | 582,656 (r2.1 464,896) |
+| `--fast-prefill` | 646,686 (r2.2 645,636) | 421,840 |
 | `--prefix-cache` | 757,865 | 515,831 |
 | `--prefix-cache --fast-prefill` | 756,021 | 515,831 |
 | `--vision` | 701,294 | 476,160 |
 | Context per request, in every row above | up to 499,712 tokens | 262,144 tokens |
 
-Want faster prefill (13K+)? Your KV cache shrinks to 645,636 tokens (from 811,634) on the 3-bit set and to
+Want faster prefill (13K+)? Your KV cache shrinks to 646,686 tokens (from 812,695) on the 3-bit set and to
 421,840 tokens (from 582,656) on the 4-bit set.
 
 Without flags r2.2 holds 17.9 % more KV tokens than r2.1 on the 3-bit set and 25.3 % more on the 4-bit set.
@@ -285,22 +351,32 @@ in 64K-token buckets).
 
 ## Prefix caching
 
-Prefix caching is opt-in: add `--prefix-cache`. When a prompt starts with the same tokens as a recent one (the same system prompt, a conversation that goes on, a document asked about again), the server reuses the cached part and computes only the rest. The cache keeps only recent prompts ([Known issues](#known-issues)). It reuses whole blocks of 2,048 tokens: a 29,000-token prompt sent a second time reuses 28,672 tokens and
-computes the last 328, so the first token waits for 328 tokens of prompt work instead of 29,000.
+Prefix caching is opt-in: add `--prefix-cache`. When a prompt starts with the same tokens as a recent one (the same system prompt, a conversation that goes on, a document asked about again), the server reuses the cached part and computes only the rest. The cache keeps only recent prompts: with prompts of about 43,000 tokens, a prompt was still reused after four other new prompts of that size on the 3-bit set and after three on the 4-bit set (r2.2: after one; [Known issues](#known-issues)). r2.3 also has an upstream vLLM fix for `--prefix-cache` with `--vision` and two or more images per request ([release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3)). It reuses whole blocks of 2,048 tokens (saved at multiples of 8,192 tokens when a prompt is new, see below):
+a 29,000-token prompt sent a second time reuses 24,576 tokens and computes the last 4,424 instead of all 29,000.
 
 A reply after a cache hit is the same as the reply the same server gives to that prompt sent new: we checked tokens
 and log-probabilities bit for bit for whole-prompt, mid-prompt and uneven hits on both weight sets.
 
+r2.3 fixes a bug of r2.2 with this flag: long replies could fall into an endless repeat, and a follow-up chat turn
+could start from a wrong cached state ([issue 37](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/37)). We tested a follow-up that hits the cache inside an earlier reply on the r2.3 image: 17 long replies were cut just after a cached block (6 on the 4-bit set, 11 on the 3-bit set) and sent again on the same server. All 17 hit the cache and went on with the same first token as the original reply; 11 repeated the next 64 tokens exactly, the others parted after 7 to 52 tokens, and the mean difference in log probability was at most 0.033.
+
 On the 3-bit set, `--prefix-cache --fast-prefill` read a new 43,437-token prompt in 3.74 s against 4.40 s with `--prefix-cache` alone (15 % faster), and a cache hit in 0.55 s against 0.60 s (one run each); the KV cache is about the same (756,021 against 757,865 tokens). On the 4-bit set, three new prompts of 43,307 to 43,437 tokens took 3.74 s with both flags against 4.42 s with `--prefix-cache` alone (median of 3, 15 % faster); the KV cache is the same (515,831 tokens).
+
+When a prompt is new, the server keeps its state only at multiples of 8,192 tokens. A prompt shorter than 8,192
+tokens therefore hits the cache only from its third send (a 4,211-token prompt: nothing on the second send, 2,048
+tokens on the third), and a 29,000-token prompt reuses 24,576 tokens on its second send and 26,624 from the third.
+A chat that grows turn by turn first hits at about its fifth turn (5,308 tokens).
 
 What the flag costs:
 
 - The cache shares the KV pool with the requests, so the pool is smaller: 757,865 tokens on the 3-bit set
-  against 811,634 without the flag (6.6 % less), and 515,831 against 582,656 on the 4-bit set
+  against 812,695 without the flag (6.7 % less), and 515,831 against 582,656 on the 4-bit set
   (11.5 % less).
 - With the flag the server cuts prompts into chunks at multiples of 2,048 tokens (without it at about 2,041, as in
   r2.1). The sums inside a chunk then run in a different order, so a reply with `--prefix-cache` can differ from one
   without it in the last bits of the numbers, as with any change of chunk size.
+- Decode with `--prefix-cache` is 1.1 to 2.6 % slower at 1 to 4 requests at once (measured against an r2.3 build
+  without the state-save fix). Without `--prefix-cache`, decode speed is unchanged.
 - Steps that mix a prompt chunk with decoding requests take a little longer with the flag, because each such step
   carries a full 2,048-token chunk plus a small extra piece.
 
@@ -326,7 +402,7 @@ the KV cache:
 
 | | 3-bit | 4-bit |
 |---|---|---|
-| KV cache without `--vision` | 811,634 tokens | 582,656 tokens |
+| KV cache without `--vision` | 812,695 tokens | 582,656 tokens |
 | KV cache with `--vision` | 701,294 tokens | 476,160 tokens |
 | context per request with `--vision` | 499,712 (unchanged) | 262,144 (unchanged) |
 
@@ -334,6 +410,11 @@ Text requests work as before on the same server. An image is resized to at most 
 sets a lower limit) and costs about one prompt token per 32x32 pixels: a 1920x1080 screenshot is about 2,000 tokens,
 a 3840x2160 one about 8,100. With 8 requests at once, each with up to three images, the card's memory use does not
 grow.
+
+Since r2.3 the server refuses a request whose images hold more than about 179 million pixels together before
+resizing (vLLM counts 4 bytes per pixel against a limit of 715,827,880 bytes), or whose image downloads add up to more
+than 256 MiB. Eight 3840x2160 images hold 66 million pixels. Images must be in a still-image format that Pillow
+decodes itself (PNG, JPEG, WebP, GIF, TIFF, BMP and others); EPS and ICNS images are refused.
 
 Answers on image questions stay close to the 16-bit model: on five screenshots the KL divergence of the reply tokens
 against the bf16 weights is 0.013 for the 4-bit set and 0.094 for the 3-bit set (top-1 token agreement 0.98 and 0.94).
@@ -352,7 +433,10 @@ the server's own log-probabilities.
 | 4-bit | 0.0349 [0.0316, 0.0383] | 92.89 % | -0.0013 [-0.0034, +0.0009] |
 
 These rows were measured on r2.1. Without flags, r2.2 gives the same tokens and log-probabilities as r2.1 for a
-single request. With several requests at once, outputs on near-tie prompts can differ between runs, as they already do between r2.1 runs. With `--fast-prefill`: [Accuracy with --fast-prefill](#accuracy-with---fast-prefill).
+single request. In the r2.3 test, 19 full-length replies, 16 greedy replies and 14 structured-output and stop-sequence cases sent
+one at a time had the same token ids on r2.3 as on r2.2. When several requests run at once, greedy replies can vary
+with batch composition and arrival order (in any mode, as in vLLM itself), because overlapping requests share kernel
+launches and the shared draft budget. With `--fast-prefill`: [Accuracy with --fast-prefill](#accuracy-with---fast-prefill).
 
 The 16-bit model differs from itself by KL 0.0142 when only the batch layout changes; read the numbers above
 against that floor. The served KL is computed from the 64 most likely tokens per position, so it is a lower bound
@@ -384,12 +468,12 @@ By default the server computes the prompt with 16-bit activations in chunks of 2
   rows (exact).
 - Activation rows are rounded to 8-bit floating point (E4M3, one scale per row) before the dense matrix products of the
   prompt pass, now also in the shared experts, and the card multiplies in fp8.
-- The hyper-connection mix between layers runs in 8 bits.
+- The hyper-connection mix between layers runs in 8 bits, and since r2.3 so do its up-projection and mix inputs.
 - Attention for prompt rows past the first 2,048 tokens of context multiplies in fp8.
 
-The flag does not touch decode steps. Weighted BetterBench decode in the same run: 3-bit 346.3 tok/s without the flag and 345.7 with it, 4-bit 330.3 and 335.0.
+The flag does not touch decode steps. Weighted BetterBench decode in the same run (r2.2): 3-bit 346.3 tok/s without the flag and 345.7 with it, 4-bit 330.3 and 335.0.
 
-Want faster prefill (13K+)? Your KV cache shrinks to 645,636 tokens (from 811,634) on the 3-bit set and to
+Want faster prefill (13K+)? Your KV cache shrinks to 646,686 tokens (from 812,695) on the 3-bit set and to
 421,840 tokens (from 582,656) on the 4-bit set. The larger chunks need more working memory, and it comes out
 of the KV cache. One request can still use 262,144 tokens on both sets (499,712 on the 3-bit set).
 
@@ -407,9 +491,11 @@ a 16-bit reference, 95 % bootstrap intervals over conversations.
 | kl-v2, separate runs (not paired) | 3-bit KL to 16-bit | 3-bit same top token | 4-bit KL to 16-bit | 4-bit same top token |
 |---|---|---|---|---|
 | No flags (measured on r2.1) | 0.0593 [0.0537, 0.0652] | 90.65 % | 0.0349 [0.0316, 0.0383] | 92.89 % |
-| `--fast-prefill` | 0.0617 [0.0559, 0.0674] | 90.39 % | 0.0385 [0.0349, 0.0424] | 92.53 % |
+| `--fast-prefill`, r2.2 | 0.0617 [0.0559, 0.0674] | 90.39 % | 0.0385 [0.0349, 0.0424] | 92.53 % |
 
-Turning the flag on: 3-bit 0.0593 to 0.0617, 4-bit 0.0349 to 0.0385.
+Turning the flag on in r2.2: 3-bit 0.0593 to 0.0617, 4-bit 0.0349 to 0.0385. KL was not re-measured on the
+combined r2.3 image; in an earlier check on the 3-bit set, r2.3's 8-bit hyper-connection change added 0.0010 to
+KL (paired +0.0011 [+0.0003, +0.0018]). With thinking on, the flag scored GSM8K 93.8 % and HumanEval 94.5 % on the 3-bit set (against 94.0 % and 95.1 % on r2.2 with the flag; 400 and 164 problems) and 94.2 % and 95.7 % on the 4-bit set (against 94.2 % and 98.2 %); on 50 long-context GSM8K prompts (about 23,500 tokens), 94.0 % against 92.0 % on 3-bit and 92.0 % against 94.0 % on 4-bit (no significant difference, every McNemar p >= 0.29).
 
 | kl-v2, paired (both arms in one run) | 3-bit | 4-bit |
 |---|---|---|
@@ -472,6 +558,7 @@ Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-
 | `--thinking off\|on` | `off` | default for requests that do not set `enable_thinking` |
 | `--api-key KEY` | none | require this key |
 | `--port P` | 8000 | host port |
+| `--listen ADDR` | `127.0.0.1` | script: the host address the port is published on; `0.0.0.0` for every interface (set `--api-key` then) |
 | `--gpu N` | 0 | which R9700 (by PCI address) |
 | `--cache DIR` | `~/paiton-models/qwen4-35b` | weights, checksum record and compile caches |
 | `--weights-dir DIR` | none | use weights you downloaded yourself (mounted read-only) |
@@ -480,7 +567,7 @@ Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-
 | `--no-warm-up` | | skip the start-up requests (the first requests at each count are then slower) |
 | `--vision` | off | image input, up to 8 images per request, no video; context as without it; default fp8 KV pages only |
 | `--fast-prefill` | off | 8,192-token prompt chunks and 8-bit activations in the prompt pass: 13K+ tok/s prompt processing, output differs slightly, a smaller KV cache ([Fast prefill](#fast-prefill-opt-in-lossy)) |
-| `--prefix-cache` | off | reuse the cached part of a prompt that starts like a recent one; 6.6 % less KV cache on the 3-bit set, 11.5 % on the 4-bit set ([Prefix caching](#prefix-caching)) |
+| `--prefix-cache` | off | reuse the cached part of a prompt that starts like a recent one; 6.7 % less KV cache on the 3-bit set, 11.5 % on the 4-bit set ([Prefix caching](#prefix-caching)) |
 | `--vision-max-pixels N` | 8294400 | largest image after resizing (65,536 up to 3840x2160); needs `--vision` |
 | `--dry-run` | | script: print the docker command, start nothing; image: print settings and the vLLM command |
 
@@ -490,25 +577,31 @@ Without the script, the same server starts with (replace the render node with yo
 
 ```bash
 docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
-  --group-add $(stat -c %g /dev/kfd) --group-add $(stat -c %g /dev/dri/renderD128) --ipc host -p 8000:8000 -v ~/paiton-models/qwen4-35b:/models/cache \
-  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2 --weights 3bit
+  --group-add $(stat -c %g /dev/kfd) --group-add $(stat -c %g /dev/dri/renderD128) --ipc host -p 127.0.0.1:8000:8000 -v ~/paiton-models/qwen4-35b:/models/cache \
+  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3 --weights 3bit
 ```
 
 ## Known issues
 
-- With 2 requests at once on the 4-bit set, total throughput is 306.6 tok/s, 12.8 % below the same build without this release's decode changes (351.5 tok/s) in the same test. With 4 requests it is 1.1 % below (492.0 against 497.7 tok/s); with 1 and 8 requests it is faster. We're working on a fix.
-- The prefix cache keeps only recent prompts and drops the one used longest ago first. With prompts of about 43,000 tokens on the 4-bit set, a prompt was still reused after one other new prompt of that size, but not after two (the same on the 3-bit set and with `--fast-prefill`). A reused prompt took 0.59 s instead of 4.43 s. Agent loops and chats that resend their latest prompt keep their hits. The plugin does not change how vLLM 0.29 keeps or drops cached prompts; we're looking at keeping more.
+- With `--prefix-cache`, the server keeps the state of a new prompt only at multiples of 8,192 tokens. A prompt
+  shorter than that is reused only from its third send: a 4,211-token prompt reused nothing on its second send and
+  2,048 tokens on its third; a 10,500-token prompt reused 8,192 tokens on its second send, and a 29,000-token prompt
+  24,576 tokens on its second send and 26,624 on its third. A chat that grows turn by turn first hits the cache
+  at about its fifth turn (5,308 tokens).
+- Keep the card dedicated to the server: a step that mixes a new prompt chunk with decoding requests uses about
+  0.3 GiB (no flags) to 0.4 GiB (`--fast-prefill`) of temporary GPU memory above what vLLM reserves at start. That
+  fits in the card's remaining headroom when nothing else shares the GPU (same as in r2.2).
+- The prefix cache keeps only recent prompts and drops the one used longest ago first. With prompts of about 43,000 tokens, a prompt was still reused after four other new prompts of that size on the 3-bit set, but not after five; on the 4-bit set after three, but not after four (the same with `--fast-prefill`; r2.2: after one, not after two). A reused prompt took 0.60 to 0.62 s instead of about 4.4 s (without `--fast-prefill`). Agent loops and chats that resend their latest prompt keep their hits.
 - On the 3-bit set, `--fast-prefill` together with `--vision` keeps about 0.65 GiB more GPU memory after the first
   image requests. We have not seen an error from it, and we're looking into it.
 - With `--prefix-cache` and `--fast-prefill` together, the start banner says "prompt chunks of 8,192 tokens", but
-  the server reads prompts in chunks of 2,048 tokens, as with `--prefix-cache` alone.
+  the server keeps chunks of 2,048 tokens (as with `--prefix-cache` alone), so prompts are read slower than with
+  `--fast-prefill` alone; the 8-bit paths stay on.
 - With thinking off by default, a request that sets `reasoning_effort` in `chat_template_kwargs` without
   `enable_thinking` is refused with HTTP 400 ("conflict thinking settings"). Send both together, for example
   `{"enable_thinking": true, "reasoning_effort": "high"}`, or start the server with `--thinking on`.
 - With the drafter on, a long greedy reply (temperature 0) can part from the reply without the drafter after some
   tokens, because checking the drafted tokens computes in a different order than plain decoding.
-- With `--prefix-cache` and `--fast-prefill` together, the server keeps chunks of 2,048 tokens, so prompts are read
-  slower than with `--fast-prefill` alone; the 8-bit paths stay on.
 - With `--prefix-cache`, replies can differ from a server without the flag in the last bits of the numbers, because
   the flag cuts prompts into chunks at multiples of 2,048 tokens (without it: about 2,041). Greedy replies can then
   part after some tokens.
@@ -517,14 +610,17 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 - A 493,712-token prompt on the 3-bit set gets its first token after about 65 s (measured with r1) (about 7,600 tokens per second;
   about 8,100 at 250,000 to 330,000 tokens; single runs). If the host compacts its memory during a long prompt, the
   card pauses for a few seconds (seen once, 6.5 s).
-- When several requests run at once, a greedy reply (temperature 0) can differ in later tokens from the same request
-  sent alone, because requests that overlap share kernel launches. Requests sent one at a time are not affected.
+- Greedy output (temperature 0) is reproducible for one request at a time. When several requests run at once, a
+  greedy reply can vary with batch composition and arrival order (in any mode, as in vLLM itself), because
+  overlapping requests share kernel launches and the shared draft budget splits differently as requests join and
+  leave.
 
 ## Upcoming
 
 - The KV cache back to its full size with `--fast-prefill`.
 - Prefix caching on by default (today it is opt-in with `--prefix-cache`).
 - Faster prefill without `--fast-prefill`, and faster decode.
+- Prefix-cache hits for prompts shorter than 8,192 tokens on their second send.
 - An opt-in flag for contexts up to 1 million tokens on one card, with the KV cache of older tokens kept in host
   memory (RAM, later disk).
 - More context per user.
@@ -532,8 +628,8 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 
 ## Files
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`.
-  The r2.1 image (`...-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`) and the r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stay available.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3` @ `sha256:b2546799380b254547b0abdec47e877b67c4e8202d0c598f79b6cd1d36a7c95f`.
+  The r2.2 image (`...-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`), the r2.1 image (`...-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`) and the r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stay available.
 - 3-bit weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4),
   revision 21ea0b3a79cc62a98a3959e019b34c88ca2a1880.
 - 4-bit weights: [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4),
