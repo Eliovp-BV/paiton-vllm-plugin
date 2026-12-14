@@ -3,9 +3,9 @@
 # Paiton
 
 **Paiton makes local AI models run fast on the AMD Radeon AI PRO R9700.** On one 32 GB card Qwen4-35B-A3B reads
-prompts of about 6,000 to 24,000 tokens at more than 13,000 tokens per second with the opt-in `--fast-prefill` (3-bit
-and 4-bit weights), writes code at 407 tokens per second (4-bit, greedy, BetterBench code set)
-and takes 262,144 tokens of context per request (up to 499,712 with the 3-bit weights). It also reads images, opt-in
+prompts of about 6,000 to 24,000 tokens at more than 14,000 tokens per second by default (3-bit and 4-bit weights),
+decodes at 369 tokens per second for one request (3-bit, BetterBench weighted) and takes 262,144 tokens of context per request (up
+to 499,712 with the 3-bit weights). It also reads images, opt-in
 with `--vision`.
 
 Chat and coding models run in regular vLLM with the Paiton plugin and our own GPU kernels, behind an OpenAI-compatible
@@ -24,8 +24,9 @@ Docker launcher.
 
 Qwen4-35B-A3B now runs on one R9700 with 3-bit or 4-bit weights. One image holds both weight sets and our drafter,
 which is on by default. The 3-bit set is faster and takes longer prompts; the 4-bit set is closer to the 16-bit model.
-Add `--prefix-cache` so that a prompt that starts like a recent one reuses the cached part, `--vision` to send
-images, and `--fast-prefill` for faster prompt processing with slightly different output.
+Since r2.4 both read prompts with fast prefill by default; add `--exact-prefill` for the exact output and a larger
+KV cache. Add `--prefix-cache` so that a prompt that starts like a recent one reuses the cached part, and `--vision`
+to send images.
 
 ```bash
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
@@ -38,25 +39,105 @@ Two low-refusal weight sets run in the same image (`--weights 3bit-lowrefusal`, 
 answer requests the original model refuses, including harmful ones; you are responsible for how you use them. See
 [Low-refusal weights](models/Qwen4-35B-A3B/README.md#low-refusal-weights).
 
-| One R9700, 300 W | 3-bit | 4-bit |
+| One R9700, 300 W, r2.4 | 3-bit | 4-bit |
 | --- | --- | --- |
-| Decode, 1 request, weighted (BetterBench) | 346.3 tok/s | 330.3 tok/s |
-| Decode, 1 / 8 requests at once (total) | 287.8 / 813.0 tok/s | 272.9 / 747.3 tok/s |
-| Prompt reading, 23,560-token prompt | 10,468 tok/s | 10,393 tok/s |
-| Prompt reading, `--fast-prefill`, 8K / 32K depth (5,906 / 23,560 tokens) | 13,663 / 13,830 tok/s | 13,461 / 13,676 tok/s |
-| Decode on code, 1 request, greedy (BetterBench code set) | 406.1 tok/s | 407.0 tok/s |
+| Decode, 1 request, weighted (BetterBench) | 369 tok/s | 355 tok/s |
+| Total, 1 / 8 requests at once | 302 / 843 tok/s | 292 / 761 tok/s |
+| Prompt reading, 8K / 32K depth (5,905 / 23,560 tokens) | 14,007 / 14,273 tok/s | 14,087 / 14,172 tok/s |
+| The same with `--exact-prefill` | 10,895 / 10,815 tok/s† | 10,850 / 10,776 tok/s† |
+| First token, 512-token depth | 63.2 ms | 65.3 ms |
 | Context per request | 499,712 tokens | 262,144 tokens |
-| KV cache, default / `--fast-prefill` | 812,695 / 646,686 tokens | 582,656 / 421,840 tokens |
+| KV cache, default / `--exact-prefill` | 766,365 / 902,876 tokens | 543,371 / 677,888 tokens |
 
-Want faster prefill (13K+)? Your KV cache shrinks to 646,686 tokens (from 812,695) on the 3-bit set and to
-421,840 tokens (from 582,656) on the 4-bit set.
+† Measured on the release candidate.
+
+Fast prefill reads prompts faster, but the KV cache holds fewer tokens. For the largest KV cache, start with
+`--exact-prefill`; prompt reading is then slower. For 1M context (`--kv-host auto`) you need no extra
+flag: it always takes the exact prompt path. How r2.4 compares with other engines on the same card:
+[head-to-head](#qwen4-35b-a3b-head-to-head-on-one-r9700).
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
-[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3) ·
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4) ·
 [3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4) ·
 [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) ·
 [4-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4-LowRefusal)
+
+### Qwen4-35B-A3B head-to-head on one R9700
+
+We ran r2.4 and two other engines, Engine A and Engine B, on the same Radeon AI PRO R9700 at 300 W with BetterBench
+26.12.1.1. One engine ran at a time, each with its own weights and its own
+documented start command, and thinking was off in every engine. Each engine ran twice in mirrored order (ours,
+theirs, theirs, ours); every cell is the mean of the two runs.
+
+r2.4 is clearly faster on decode, on several requests at once and on prompt reading. On time to first token we
+clearly have work to do: Engine B answers a 512-token prompt in 60.1 ms, r2.4 in 63.2 ms (3-bit) and 65.3 ms (4-bit).
+We are also slightly behind in one decode category, prose: 1.3 % (3-bit) and 2.2 % (4-bit) slower than Engine A, and on
+the 4-bit set 1.1 % slower than Engine B. With 4 requests at once the 4-bit set is on par with Engine B (+0.2 %).
+
+#### 3-bit
+
+| BetterBench row | r2.4 3-bit | Engine A | Engine B | r2.4 ahead (+) or behind (-) of Engine A / Engine B |
+|---|---|---|---|---|
+| Weighted decode, 1 request (tok/s) | 369 | 309 | 312 | +19.6 % / +18.5 % |
+| Decode, code (tok/s) | 396 | 379 | 333 | +4.3 % / +18.8 % |
+| Decode, reasoning (tok/s) | 263 | 235 | 233 | +11.8 % / +12.8 % |
+| Decode, prose (tok/s) | 185 | 188 | 179 | -1.3 % / +3.6 % |
+| Decode, json (tok/s) | 645 | 427 | 539 | +51.1 % / +19.6 % |
+| Decode, file_edit (tok/s) | 417 | 316 | 316 | +32.0 % / +31.8 % |
+| Decode, summarization (tok/s) | 320 | 245 | 259 | +30.6 % / +23.4 % |
+| Decode, chat (tok/s) | 338 | 273 | 284 | +23.8 % / +18.8 % |
+| Decode, math (tok/s) | 500 | 450 | 410 | +11.3 % / +22.0 % |
+| Total, 1 / 2 / 4 / 8 requests at once (tok/s) | 302 / 428 / 581 / 843 | 281 / 278 / 275 / 276 | 266 / 393 / 535 / 536 | A: +7.6 / +54.0 / +111.1 / +205.4 %; B: +13.6 / +8.8 / +8.6 / +57.2 % |
+| Prompt reading, 2K / 8K / 16K / 32K / 64K depth (tok/s) | 12,162 / 14,007 / 14,084 / 14,273 / 13,996 | 9,508 / 12,842 / 12,695 / 13,010 / 12,851 | 10,837 / 10,053 / 9,807 / 9,683 / 9,601 | A: +27.9 / +9.1 / +10.9 / +9.7 / +8.9 %; B: +12.2 / +39.3 / +43.6 / +47.4 / +45.8 % |
+| First token, 512-token depth (ms, lower is better) | 63.2 | 92.1 | 60.1 | +45.6 % / -4.9 % |
+
+#### 4-bit
+
+| BetterBench row | r2.4 4-bit | Engine A | Engine B | r2.4 ahead (+) or behind (-) of Engine A / Engine B |
+|---|---|---|---|---|
+| Weighted decode, 1 request (tok/s) | 355 | 303 | 312 | +17.1 % / +14.0 % |
+| Decode, code (tok/s) | 393 | 353 | 333 | +11.2 % / +18.0 % |
+| Decode, reasoning (tok/s) | 250 | 244 | 233 | +2.6 % / +7.5 % |
+| Decode, prose (tok/s) | 177 | 181 | 179 | -2.2 % / -1.1 % |
+| Decode, json (tok/s) | 606 | 429 | 539 | +41.1 % / +12.3 % |
+| Decode, file_edit (tok/s) | 373 | 327 | 316 | +14.0 % / +17.8 % |
+| Decode, summarization (tok/s) | 327 | 244 | 259 | +33.9 % / +26.1 % |
+| Decode, chat (tok/s) | 326 | 268 | 284 | +21.4 % / +14.6 % |
+| Decode, math (tok/s) | 461 | 434 | 410 | +6.2 % / +12.5 % |
+| Total, 1 / 2 / 4 / 8 requests at once (tok/s) | 292 / 403 / 536 / 761 | 278 / 275 / 275 / 272 | 266 / 393 / 535 / 536 | A: +5.0 / +46.6 / +94.9 / +179.9 %; B: +9.7 / +2.6 / +0.2 (on par) / +42.0 % |
+| Prompt reading, 2K / 8K / 16K / 32K / 64K depth (tok/s) | 12,000 / 14,087 / 14,068 / 14,172 / 13,851 | 9,505 / 12,878 / 12,737 / 13,032 / 12,847 | 10,837 / 10,053 / 9,807 / 9,683 / 9,601 | A: +26.3 / +9.4 / +10.4 / +8.7 / +7.8 %; B: +10.7 / +40.1 / +43.4 / +46.4 / +44.3 % |
+| First token, 512-token depth (ms, lower is better) | 65.3 | 91.2 | 60.1 | +39.8 % / -7.9 % |
+
+#### How we ran it
+
+- Date and place: 13 and 14 December 2026, on our test machine. The r2.4 runs used the release image on 14 December;
+  the Engine A and Engine B runs are from 13 and 14 December, on the same card with the same harness.
+- Card and host: one AMD Radeon AI PRO R9700 (32 GB) capped at 300 W, in a host with an AMD Ryzen Threadripper 3960X,
+  251.6 GiB of RAM, Ubuntu 24.04, Linux 6.17 and amdgpu driver 7.1.3.
+- Harness: BetterBench 26.12.1.1, its full method, thinking off in every engine, BetterBench's default sampling
+  (temperature 0.7, top-p 0.95, top-k 20) and a new prompt for every request (cold prefix cache). BetterBench
+  26.12.1.1 uses the same corpus and method as 0.6.1; only its report changed.
+- Order: one engine at a time and a fresh server for every run, in mirrored order (r2.4, the other engine, the other
+  engine, r2.4). Every cell is the mean of the two runs. We repeated a timed step once when the driver evicted GPU
+  queues for more than 1 s, the host reclaimed more than 1,000 memory pages per second, or a kernel compiled during
+  the step.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4` @ `sha256:691e3974f1b1cb2952cd3e0027ccb7c999a5dc2ad03466efd2e1b37d4c14d0d6`.
+- Ties: a row within 1 % counts as on par; more than 1 % behind counts as a loss.
+- Setups: r2.4 ran with its default start command (`run-qwen4-35b.sh`, plus `--weights 4bit` for the 4-bit set): fast
+  prefill and our drafter on. Engine A and Engine B ran with their own 4-bit-class weights, their own drafters and
+  their documented start commands. Engine A's documented setup serves one request at a time, so its totals stay near
+  275 tok/s from 2 to 8 requests. Engine B's documented single-card setup serves up to 4 requests at once.
+- Rows: weighted decode is BetterBench's combined score for one request: 3 warm-up runs per prompt category, then the
+  median of 10 runs, combined with the default weights (code 30 %, reasoning 20 %, prose 15 %, json 15 %, file_edit
+  10 %, summarization 10 %); chat and math run as well but do not count in it. Several requests at once: one pass of
+  48 requests per level, total output tokens per second. Prompt reading: 2 warm-ups, then the median of 8, one
+  request; the 2K to 64K depths are 1,527 / 5,905 / 11,813 / 23,560 / 47,027 prompt tokens with this model's
+  tokenizer, and the 512 depth (first token) is 435 tokens.
+- Proof: the BetterBench reports of our four runs, as BetterBench wrote them, with their raw results:
+  [3-bit run 1](docs/benchmarks/r2.4/qwen4-35b-3bit-run1.html), [3-bit run 2](docs/benchmarks/r2.4/qwen4-35b-3bit-run2.html),
+  [4-bit run 1](docs/benchmarks/r2.4/qwen4-35b-4bit-run1.html), [4-bit run 2](docs/benchmarks/r2.4/qwen4-35b-4bit-run2.html)
+  (HTML files: download one and open it in a browser; the `.json` file next to each holds the raw numbers).
 
 ## How much faster
 
@@ -117,7 +198,14 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 11 December, Qwen4-35B-A3B r2.3 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3): a fix for `--prefix-cache`,
+**Latest release:** 14 December, Qwen4-35B-A3B r2.4 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4): fast prefill by default on
+every weight set (`--exact-prefill` for the exact output and the largest KV cache), 369 tok/s weighted decode for one
+request and 843 tok/s at 8 requests on the 3-bit set, 1M context with `--kv-host auto` on both weight sets, a fix for a rare memory fault with
+fast prefill ([issue 39](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/39)), and a BetterBench
+head-to-head on the same card.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4) · [Model guide](models/Qwen4-35B-A3B/README.md).
+
+Before that, on 11 December: Qwen4-35B-A3B r2.3 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3): a fix for `--prefix-cache`,
 where long replies could fall into an endless repeat ([issue 37](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/37)), faster prompt reading (13,830 tok/s
 on a 23,560-token prompt with `--fast-prefill` on the 3-bit set) and decode (813.0 tok/s at 8 requests on 3-bit,
 389.0 tok/s at 2 requests on 4-bit instead of 303.4), a prompt cached with `--prefix-cache` reusable after more new prompts
@@ -125,7 +213,7 @@ on a 23,560-token prompt with `--fast-prefill` on the 3-bit set) and decode (813
 unless you add `--listen 0.0.0.0 --api-key KEY`, and backported vLLM fixes for 20 security advisories.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3) · [Model guide](models/Qwen4-35B-A3B/README.md).
 
-Before that, on 9 December: Qwen4-35B-A3B r2.2 (prefill above 13,000 tok/s with the opt-in `--fast-prefill`, code
+Earlier, on 9 December: Qwen4-35B-A3B r2.2 (prefill above 13,000 tok/s with the opt-in `--fast-prefill`, code
 decode 407.0 tok/s, opt-in prefix caching with `--prefix-cache`). On 7 December: Qwen4-35B-A3B r2.1 (image input with `--vision`, 333.6 tok/s for one request on the
 3-bit set). Before that, on 3 December: Qwen3.8 Flash Next image 20261203-kvc-v1 (prefix caching on the 3-bit at full decode
 speed: 252.6 tok/s for one request instead of 215.4; hosts below 120 GB keep speculative decoding with it). Also on
