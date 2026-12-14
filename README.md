@@ -54,7 +54,9 @@ answer requests the original model refuses, including harmful ones; you are resp
 Fast prefill reads prompts faster, but the KV cache holds fewer tokens. For the largest KV cache, start with
 `--exact-prefill`; prompt reading is then slower. For 1M context (`--kv-host auto`) you need no extra
 flag: it always takes the exact prompt path. How r2.4 compares with other engines on the same card:
-[head-to-head](#qwen4-35b-a3b-head-to-head-on-one-r9700).
+[head-to-head](#qwen4-35b-a3b-head-to-head-on-one-r9700). Task scores against the same engines (QualityBench): the
+same within noise, with the 3-bit build taking at least 15 % less card memory
+([model guide](models/Qwen4-35B-A3B/README.md#qualitybench-on-one-r9700)).
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4) ·

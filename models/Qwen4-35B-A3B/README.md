@@ -49,6 +49,9 @@ refuses `--fast-prefill` together with `--kv-host`).
 prompt reading from 2K to 64K** ([head-to-head](#head-to-head-on-one-r9700)). We clearly
 have work to do on our time to first token.
 
+**Same task scores as both other engines in QualityBench, and the 3-bit build takes at least 15 % less card memory**
+([QualityBench](#qualitybench-on-one-r9700)).
+
 | 3-bit | Default | Other flag |
 |---|---|---|
 | Prompt reading, 1,527 / 5,905 / 11,813 / 23,560 / 47,027 tokens | 12,162 / 14,007 / 14,084 / 14,273 / 13,996 tok/s (fast prefill, the default) | `--exact-prefill`, first four sizes: 10,756 / 10,895 / 10,878 / 10,815 tok/s† |
@@ -689,6 +692,54 @@ The 3-bit set stores the routed experts in 3 bits, except the down projections o
 (about 3.29 bits per expert weight). The 4-bit set uses 4 bits for all routed experts. Attention, the shared
 expert and the other dense weights are 8-bit in both. The file format is described in `FORMAT.md` in each weight
 repository.
+
+### QualityBench on one R9700
+
+We ran [QualityBench](https://github.com/launch80/QualityBench) v0.5.0 on the r2.4 3-bit and 4-bit builds and on the
+two engines from the [head-to-head](#head-to-head-on-one-r9700), each with its own 4-bit-class weights, on 14 December
+2026. Every build ran on its own Radeon AI PRO R9700 at 300 W with the same tasks, settings and tokenizer: thinking off,
+greedy decoding, one run per build.
+
+![QualityBench: r2.4 3-bit and 4-bit against Engine A and Engine B on one R9700](../../docs/benchmarks/r2.4/qualitybench/comparison.png)
+
+| Task (items) | r2.4 3-bit | r2.4 4-bit | Engine A | Engine B |
+|---|---:|---:|---:|---:|
+| GSM8K (1,319) | 93.9 % | 93.9 % | 94.5 % | 94.6 % |
+| IFEval, prompt-level strict (541) | 79.9 % | 79.7 % | 79.7 % | 78.6 % |
+| MMLU-Pro, fixed subset (1,000) | 78.1 % | 76.9 % | 78.6 % | 77.6 % |
+| HumanEval+ (164) | 90.9 % | 89.6 % | 89.0 % | 88.4 % |
+| MBPP+ (378) | 77.2 % | 77.2 % | 77.2 % | 77.0 % |
+| BFCL, 4 categories (400) | 81.5 % | 82.2 % | 78.8 % | 80.8 % |
+| LiveCodeBench v6 (175) | 38.3 % | 36.0 % | 38.3 % | 38.3 % |
+| Needle at 32K and 128K (20) | 20/20 | 20/20 | 20/20 | 20/20 |
+| Correct answers, 7 scored tasks (3,977) | 3,286 | 3,270 | 3,283 | 3,275 |
+| Model memory on the card | 16.4 GiB | 19.4 GiB | 19.8 GiB | 19.4 GiB |
+
+The four builds score the same within the noise of one run. On the questions only one of two builds got right, no
+pair differs (two-sided sign test over the same 3,977 questions): 3-bit against Engine A p = 0.92, against Engine B
+p = 0.62; 4-bit against Engine A p = 0.52, against Engine B p = 0.84. QualityBench's own `compare` agrees: each r2.4
+build passes its per-task threshold (no task more than 2 points lower, or the paired 95 % interval includes zero) on
+7 of 7 tasks against both engines.
+
+The 3-bit build takes 16.4 GiB of model memory on the card, 15.6 % less than Engine B and 17.4 % less than Engine A,
+and leaves room for 856,324 tokens of KV cache in this run (4-bit: 559,441).
+
+- Memory: r2.4 from vLLM's startup log ("Model loading took"), Engine B from its startup log (static weights,
+  experts and vision encoder), Engine A from its published R9700 size (its startup log reports 23.2 GiB including
+  buffers). Engine B keeps its token embedding (970 MiB) in host memory; r2.4 keeps it on the card.
+- r2.4 ran the release image with its default start command (fast prefill on) and one added flag, `--max-logprobs 64`,
+  which QualityBench's perplexity task needs. Perplexity (wikitext-2 / code): 7.10 / 2.710 for 3-bit, 7.11 / 2.696 for
+  4-bit. Neither other engine returns the 64 prompt log-probabilities per position that task asks for, so it has no
+  numbers for them.
+- Engine A ran the 8 short tasks with 16 requests at once on a 16,384-token context, and the needle task on its
+  documented single-request 131,072-token setup. Engine B ran its documented single-card setup (4 requests at once).
+- With thinking off, QualityBench caps replies at 2,048 tokens (4,096 for LiveCodeBench) and scores a capped reply as
+  wrong. That happened on 1 to 7 % of the replies per task for every build.
+- One run per build: a second run would move single scores by a point or two in either direction.
+- Reports: QualityBench's own HTML report and results file for all four builds, its comparison of each r2.4 build
+  with each other engine, and the comparison picture are in
+  [docs/benchmarks/r2.4/qualitybench](../../docs/benchmarks/r2.4/qualitybench/README.md), each with a link that opens
+  it in the browser.
 
 ## Fast prefill is the default since r2.4
 

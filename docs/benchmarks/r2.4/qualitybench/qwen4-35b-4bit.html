@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qwen4: QualityBench</title>
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --axis:#c3c2b7; --ring:rgba(11,11,11,.10);
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
+  --good:#0ca30c; --good-text:#006300; --warn:#fab219; --crit:#d03b3b; --neutral:#f0efec;
+  --chip:#eceae4;
+}
+@media (prefers-color-scheme:dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme:dark;
+    --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,.10);
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --good-text:#0ca30c; --neutral:#383835; --chip:#262624;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#0d0d0d; --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --muted:#898781;
+  --grid:#2c2c2a; --axis:#383835; --ring:rgba(255,255,255,.10);
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --good-text:#0ca30c; --neutral:#383835; --chip:#262624;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.layout{max-width:1380px;margin:0 auto;padding:28px 16px 64px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:24px;align-items:start}
+main{min-width:0}
+aside.cta{position:sticky;top:24px;display:flex;flex-direction:column;gap:12px}
+.cta-card{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:16px}
+.cta-card h2{font-size:16px;margin:0 0 4px}
+.cta-card p{margin:0 0 12px;color:var(--ink2);font-size:13.5px}
+.cta-btn{display:block;text-align:center;text-decoration:none;font-weight:600;font-size:14px;border-radius:8px;padding:9px 12px}
+.cta-btn.primary{background:var(--ink);color:var(--surface)}
+.cta-btn.secondary{border:1px solid var(--axis);color:var(--ink)}
+.cta-btn:hover{opacity:.88}
+.cta-btn:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.cta-small{color:var(--muted);font-size:12px;margin-top:2px}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}aside.cta{position:static;flex-direction:row;flex-wrap:wrap}aside.cta .cta-card{flex:1 1 260px}}
+header{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:26px;line-height:1.25;margin:0 0 6px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:18px;margin:0 0 4px;font-weight:650}
+h3{font-size:14px;margin:18px 0 6px;font-weight:600;color:var(--ink2)}
+.sub{color:var(--ink2);margin:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{background:var(--chip);color:var(--ink2);border-radius:999px;padding:2px 10px;font-size:12.5px}
+.chip.proto{color:var(--ink);font-weight:600}
+button.theme{background:var(--surface);color:var(--ink2);border:1px solid var(--ring);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+section{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:20px;margin-top:18px}
+.lede{color:var(--ink2);margin:2px 0 14px;max-width:72ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:18px}
+.tile{background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:14px 16px}
+.tile .v{font-size:26px;font-weight:650;line-height:1.15}
+.tile .l{color:var(--ink2);font-size:13px}
+.tile .n{color:var(--muted);font-size:12px;margin-top:2px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin:0 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.chart{width:100%;overflow:hidden}
+svg text{fill:var(--ink2);font:12px system-ui,-apple-system,"Segoe UI",sans-serif}
+svg .tick{fill:var(--muted);font-variant-numeric:tabular-nums}
+svg .lbl{fill:var(--ink)}
+svg .lbl.help{cursor:help;text-decoration:underline dotted;text-underline-offset:3px;text-decoration-color:var(--muted)}
+.tile.help{cursor:help}
+#tip .hint{display:block;color:var(--ink2);margin-top:5px;max-width:34ch}
+svg .val{fill:var(--ink2);font-variant-numeric:tabular-nums}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--ink2);font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--ink2);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.status{display:inline-flex;gap:5px;align-items:center;font-weight:600;font-size:12.5px;white-space:nowrap}
+.status .dot{width:8px;height:8px;border-radius:50%}
+.pending{color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+.arm{border:1px solid var(--ring);border-radius:10px;padding:14px 16px;margin-top:14px}
+.arm h3{margin:0 0 2px;color:var(--ink);font-size:15px}
+.card{border:1px dashed var(--axis);border-radius:10px;padding:12px 14px}
+.card h4{margin:0 0 4px;font-size:14px}
+.card p{margin:0;color:var(--ink2);font-size:13px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;font-size:13px}
+.kv div:nth-child(odd){color:var(--ink2)}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all}
+ul.notes{margin:6px 0 0;padding-left:18px;color:var(--ink2)} ul.notes li{margin:3px 0}
+#tip{position:fixed;pointer-events:none;z-index:9;background:var(--surface);color:var(--ink);border:1px solid var(--ring);
+  border-radius:8px;padding:7px 10px;font-size:12.5px;box-shadow:0 4px 14px rgba(0,0,0,.14);display:none;max-width:280px}
+#tip b{font-weight:600}
+footer{color:var(--muted);font-size:12.5px;margin-top:22px}
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<div class="layout">
+<main>
+  <header>
+    <div>
+      <h1 id="title"></h1>
+      <p class="sub" id="subtitle"></p>
+      <div class="chips" id="chips"></div>
+    </div>
+    <button class="theme" id="theme" type="button">Theme: auto</button>
+  </header>
+  <div class="tiles" id="tiles"></div>
+
+  <section id="s-tasks">
+    <h2>Task accuracy</h2>
+    <p class="lede">Greedy, temperature 0, same items for every run. Bars show accuracy and whiskers the 95% Wilson interval.
+      Thinking off is the gated reference; thinking on is exploratory. Hover a task name for what it measures.</p>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Thinking off (reference)</span><span><i style="background:var(--s2)"></i>Thinking on</span></div>
+    <div class="chart" id="c-tasks"></div>
+    <details><summary>Table view</summary><div id="t-tasks"></div></details>
+    <details id="about-tasks-d"><summary>What the benchmarks measure</summary><div id="about-tasks"></div></details>
+  </section>
+
+  <section id="s-tokens">
+    <h2>How much the model writes</h2>
+    <p class="lede">Everything the model generated, not counting the prompts. Fewer tokens means faster and cheaper
+      answers. <span id="tokens-how"></span></p>
+    <div id="t-tokens"></div>
+    <p class="lede" id="tokens-note" style="margin-top:10px;font-size:13px"></p>
+  </section>
+
+  <section id="s-think">
+    <h2>Thinking on vs off, paired</h2>
+    <p class="lede">Each item is answered both ways, so the comparison is paired: the dot is the accuracy change, the line its
+      95% bootstrap interval (10,000 resamples, seed 608). An interval that crosses zero is not a measurable difference.</p>
+    <div class="grid2">
+      <div><h3>Accuracy change (points)</h3><div class="chart" id="c-delta"></div></div>
+      <div><h3>Items that changed outcome</h3>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Right only with thinking off</span><span><i style="background:var(--s2)"></i>Right only with thinking on</span></div>
+        <div class="chart" id="c-disc"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="t-think"></div></details>
+  </section>
+
+  <section id="s-lp">
+    <h2>Next-token reference (logprobs)</h2>
+    <p class="lede">Teacher-forced over fixed 2048-token windows, top-64 logprobs kept per position. These files are the
+      reference every quantized arm is scored against (KLD, top-1 agreement, perplexity change).</p>
+    <div class="grid2">
+      <div><h3>Mean loss by position in the window (nats)</h3>
+        <div class="legend" id="lg-pos"></div><div class="chart" id="c-pos"></div></div>
+      <div><h3>Perplexity per window</h3><div class="chart" id="c-win"></div></div>
+    </div>
+    <details><summary>Table view</summary><div id="t-lp"></div></details>
+  </section>
+
+  <section id="s-needle">
+    <h2>Long-context retrieval (needle)</h2>
+    <p class="lede">A 7-digit number hidden at 10 depths in C4 text, retrieved with greedy decoding.</p>
+    <div class="chart" id="c-needle"></div>
+    <details><summary>Table view</summary><div id="t-needle"></div></details>
+  </section>
+
+  <section id="s-mrcr">
+    <h2>Long-context co-reference (MRCR 8-needle)</h2>
+    <p class="lede">openai/mrcr: eight identical asks hidden in a 64k or 128k conversation, and the model must return the
+      asked-for reply with a random prefix. One cell per conversation, coloured by the SequenceMatcher ratio of the
+      reply to the expected text: green at 0.9 or more, amber from 0.5, red below that (a different piece, a missing
+      prefix, or nothing). Greedy decoding.</p>
+    <div class="chart" id="c-mrcr"></div>
+    <details><summary>Table view</summary><div id="t-mrcr"></div><p class="lede" id="mrcr-tokens" style="margin-top:8px"></p></details>
+  </section>
+
+  <section id="s-thr">
+    <h2>Thresholds</h2>
+    <p class="lede" id="thr-lede"></p>
+    <div id="t-thr"></div>
+  </section>
+
+  <section id="s-compare">
+    <h2>Compared runs vs this reference</h2>
+    <p class="lede" id="arms-lede"></p>
+    <div id="arms"></div>
+  </section>
+
+  <section id="s-notes">
+    <h2>Caveats</h2>
+    <ul class="notes" id="notes"></ul>
+  </section>
+
+  <section id="s-repro">
+    <h2>Reproduce</h2>
+    <div class="kv" id="kv-env"></div>
+    <h3>Hashes</h3>
+    <div class="kv" id="kv-hash"></div>
+  </section>
+  <footer id="foot"></footer>
+</main>
+<aside class="cta" aria-label="Launch80 community">
+  <div class="cta-card">
+    <h2>Join the Launch80 Discord</h2>
+    <p>Questions about these results, a model you want tested, or your own runs to compare.</p>
+    <a class="cta-btn primary" href="https://discord.gg/launch80" target="_blank" rel="noopener">Join the Discord</a>
+    <div class="cta-small">discord.gg/launch80</div>
+  </div>
+  <div class="cta-card">
+    <h2>Support Launch80</h2>
+    <p>Benchmarks like this run on community-funded hardware and rented GPUs. Supporters keep the server going.</p>
+    <a class="cta-btn secondary" href="https://launch80.com/supporter" target="_blank" rel="noopener">Become a supporter</a>
+    <div class="cta-small">launch80.com/supporter</div>
+  </div>
+</aside>
+</div>
+<script>
+const D = {"schema_version":1,"qualitybench_version":"0.4.0","title":"qwen4: QualityBench","model":"qwen4","generated":"2026-12-14T20:56+00:00","env":{"date":"2026-12-14T20:19:14.221491+00:00","model":"qwen4","lm_eval":"0.4.13","evalplus":"0.3.1","bfcl_eval":"2026.3.23","sandbox":"docker","thinking_on_min_max_tokens":0,"endpoint":"http://127.0.0.1:19302/v1","host":"testbench","precision":"W4A8 4-bit experts (EliovpAI fcad171c)","engine":"Paiton r2.4 (vLLM 0.29)","gpu":"Radeon AI PRO R9700 300W"},"stats":{"resamples":10000,"seed":608},"tasks":[{"id":"gsm8k","label":"GSM8K","how":"final answer in the reply, compared numerically, 0-shot chat","off":{"k":1239,"n":1319,"acc":93.93479909021987,"ci":[92.51461043350905,95.09980991734777]}},{"id":"ifeval","label":"IFEval","how":"prompt-level strict","off":{"k":431,"n":541,"acc":79.66728280961183,"ci":[76.07208729726716,82.84411880740618]}},{"id":"mmlu_pro","label":"MMLU-Pro","how":"fixed 1000-question subset, 14 subjects","off":{"k":769,"n":1000,"acc":76.9,"ci":[74.18771517803809,79.40639767801412]}},{"id":"humaneval","label":"HumanEval+","how":"evalplus base + plus tests, sandboxed","off":{"k":147,"n":164,"acc":89.63414634146342,"ci":[84.02707628447985,93.4269041351539]}},{"id":"mbpp","label":"MBPP+","how":"evalplus base + plus tests, sandboxed","off":{"k":292,"n":378,"acc":77.24867724867725,"ci":[72.76063538386803,81.18843669209225]}},{"id":"bfcl","label":"BFCL","how":"4 categories, function calling via the server tool parser","off":{"k":329,"n":400,"acc":82.25,"ci":[78.20396924303856,85.68246543828205]}},{"id":"lcb","label":"LiveCodeBench v6","how":"fixed 175-problem slice, sandboxed","off":{"k":63,"n":175,"acc":36.0,"ci":[29.259319039369423,43.3421338664422]}}],"logprobs":{"ppl-wiki":{"label":"wikitext-2","windows":40,"positions":2047,"ppl":7.111090107463399,"win_ppl":[5.0583,9.0465,10.4044,7.7158,6.6256,4.0461,3.3198,5.882,8.1072,8.6467,7.553,8.2898,7.5331,9.4983,8.8073,10.4202,11.0229,9.2223,7.27,6.2721,7.754,9.8968,7.4516,8.9466,8.614,9.0274,10.9335,11.8304,8.6528,6.5801,5.7999,5.4523,5.0721,6.8993,5.8829,7.6766,4.2048,4.1607,4.599,3.9491],"nll_by_pos":[[0,63,3.031264344509062],[63,127,2.3708460787266477],[127,191,2.1363860320593053],[191,255,2.0893127173757633],[255,319,1.915858663858002],[319,383,2.021521186076318],[383,447,1.909965439660369],[447,511,1.97670981361698],[511,575,1.990690729827051],[575,639,1.9765997046361932],[639,703,1.9427436860359748],[703,767,1.8238527274731013],[767,831,2.0133417609489803],[831,895,1.9597883459576835],[895,959,2.0019696654440287],[959,1023,1.7962009662472016],[1023,1087,2.008728222243094],[1087,1151,1.9793101935641744],[1151,1215,1.7640733428833628],[1215,1279,1.8854124182900065],[1279,1343,1.9083617059964073],[1343,1407,1.849445140762117],[1407,1471,1.7863936701573486],[1471,1535,1.7997537095558385],[1535,1599,1.8186510420405249],[1599,1663,1.978086779933514],[1663,1727,1.8100053499071833],[1727,1791,1.8393135287180953],[1791,1855,1.8442948405038624],[1855,1919,1.8915656895237773],[1919,1983,1.7939981211991285],[1983,2047,1.875244695842096]],"mass_mean":0.9717869854107134,"mass_p01":0.7220443400180296,"mass_p50":0.9959559905054519,"window_tokens":2048},"ppl-code":{"label":"code","windows":40,"positions":2047,"ppl":2.6959221299573946,"win_ppl":[2.0797,2.0576,3.0345,2.5879,3.42,3.3105,3.4074,2.359,2.472,2.4257,2.6189,2.2771,2.0266,2.6658,1.6133,2.7777,3.6988,1.6765,3.0493,3.0702,1.1125,1.0904,1.3945,2.4038,2.3003,3.0855,2.6051,2.5087,2.2398,3.2257,3.4744,3.002,2.7341,2.9672,4.6567,4.5469,4.9039,4.6083,5.1851,3.8468],"nll_by_pos":[[0,63,2.172587370828672],[63,127,1.2627520328689592],[127,191,1.1893999943472298],[191,255,1.0524709962281709],[255,319,1.1071993676624872],[319,383,0.892193033339242],[383,447,0.9269771475205519],[447,511,1.076392810732092],[511,575,1.0153809101773434],[575,639,1.1080176455499855],[639,703,1.0122325205809375],[703,767,1.0066039102750977],[767,831,0.9873758478710798],[831,895,0.9411421263157014],[895,959,0.9729638070766388],[959,1023,0.9041974949936641],[1023,1087,0.8841031594884047],[1087,1151,0.87458476720495],[1151,1215,0.885928725470728],[1215,1279,0.8380286559962608],[1279,1343,0.8717696788342643],[1343,1407,0.9253234725353743],[1407,1471,0.9375748458711906],[1471,1535,0.8442188266126476],[1535,1599,0.9163192413331517],[1599,1663,0.769813935583254],[1663,1727,0.8808049473128902],[1727,1791,0.8726492802006129],[1791,1855,0.8017704728877394],[1855,1919,0.9187545064338616],[1919,1983,0.9612319020867638],[1983,2047,0.9433771918705837]],"mass_mean":0.9834709860364377,"mass_p01":0.7199838578997314,"mass_p50":0.999694830458864,"window_tokens":2048},"kld":{"label":"KLD set","windows":512,"positions":2047,"ppl":5.518453434773738,"win_ppl":[13.7978,16.0201,13.9895,11.3839,14.2716,11.3548,8.2567,5.9477,6.1592,10.82,12.3404,12.288,14.0259,9.914,22.763,10.6976,11.4423,11.58,15.7298,16.8019,11.023,10.6676,10.4,11.2274,63.9629,17.3361,14.0607,14.74,15.8617,13.3679,24.5298,11.7489,12.5253,137.723,95.2932,212.8671,156.2041,124.4104,13.737,13.5425,7.7927,13.8092,6.4439,11.1268,11.9437,11.3474,12.5542,11.9542,9.3968,12.8365,12.5315,14.7398,5.2929,19.2918,13.4842,17.7816,13.4731,13.1017,9.494,4.6572,4.0524,12.3439,16.053,12.5296,18.3224,11.2837,14.5142,8.8547,10.8946,9.4101,13.6041,13.399,13.6711,10.1849,13.3694,24.4494,13.2405,12.9622,12.2476,11.8648,10.8744,12.4576,16.8606,10.9246,11.1698,14.3376,10.9942,5.1696,10.7019,12.6562,3.0949,4.2899,9.6471,8.0164,14.2247,15.598,14.7485,16.4725,14.7226,13.9023,9.8366,17.2457,17.7499,10.5392,13.9668,9.6556,12.7762,12.8215,8.9323,10.321,13.6719,12.5844,3.6773,11.812,8.7373,11.7116,16.5206,10.2961,16.1627,14.527,17.2588,15.8597,17.2958,9.1636,8.5856,13.9176,11.0448,6.512,12.1104,15.1366,10.5899,12.0279,11.5527,14.2181,14.7417,9.5154,13.7204,12.5541,15.0663,12.7756,10.5084,14.2712,13.9477,14.0828,12.2887,13.1249,14.6677,16.1127,19.6542,9.9613,11.042,8.751,16.1444,12.9752,13.0355,13.195,29.7558,15.2731,13.0266,4.0364,8.9272,15.7888,9.9341,11.0346,17.1664,14.0901,12.7033,25.1866,11.2639,11.5113,16.5456,19.3711,18.7841,13.4892,15.2824,9.9979,9.6693,19.4464,13.8341,11.0391,13.6814,10.0048,10.9352,15.8284,14.6457,8.2838,10.7874,17.6833,14.857,11.6533,10.2505,15.6834,9.5219,11.7155,15.7337,9.8081,12.1111,20.5507,16.2646,19.556,11.0434,6.4403,7.5276,12.134,12.7361,12.17,8.4293,8.2812,10.3926,12.3773,17.3103,17.6692,17.2688,12.8303,13.4217,12.4255,8.0498,7.0347,12.02,5.292,16.3991,16.4387,28.9787,19.0821,21.9202,15.4603,14.2251,10.2802,14.2447,13.6583,12.6695,17.1409,13.626,6.6179,10.9871,8.5775,9.2501,11.3191,9.3608,10.1123,14.7844,18.6111,15.9473,7.0697,8.7971,11.0724,9.5615,6.1254,12.664,11.9473,14.7143,9.066,4.8777,11.1915,15.4218,12.7805,3.6982,3.4623,2.7334,1.8452,3.7542,2.1164,2.0197,2.1904,2.4581,3.5571,2.8809,2.535,2.9366,2.7617,3.0098,3.5651,2.9103,2.8077,2.2331,2.5495,3.1747,3.3964,1.8739,2.9485,2.8581,2.1968,2.8805,3.4513,1.7588,2.3945,2.9488,1.9507,2.828,2.7596,1.6628,2.0997,4.163,2.5427,2.3845,2.4139,2.7225,3.1491,1.6965,2.8469,2.6425,1.975,1.4553,1.3911,1.7133,1.5292,1.3399,1.1644,1.1627,1.1905,1.2099,1.1938,1.2699,1.2447,2.8776,3.6482,6.1597,1.7207,2.1921,3.2668,2.2337,2.7302,3.227,3.2531,4.1066,3.748,2.5357,3.1634,1.6867,1.6117,1.5815,2.5423,1.9044,2.5406,2.4944,5.1563,2.1736,1.9315,1.8503,2.3144,2.1753,2.0293,1.6608,2.4332,3.1465,3.889,3.2435,2.7726,3.8135,2.1204,1.5205,3.1215,2.5763,2.1412,1.3055,3.4849,3.5141,2.0246,2.758,2.6643,2.4514,1.4555,1.4778,2.7201,1.457,1.1848,1.8179,2.0746,2.7986,2.8102,1.6811,2.3724,1.2631,1.4448,3.1759,2.384,2.3862,1.8096,2.1957,1.7645,1.8103,2.4711,2.1897,2.3526,3.1419,2.3414,2.9733,2.4644,2.8267,3.0066,2.3835,3.1613,3.3105,3.7526,4.0356,4.195,4.3784,3.6668,2.1179,2.4918,2.5754,2.9197,3.5434,2.7869,2.5015,1.9702,1.868,2.3128,3.4671,2.1756,1.8505,2.5365,1.9246,2.2406,1.7875,1.9725,1.7322,1.5117,3.5723,2.983,2.2284,2.8191,1.8413,1.5793,1.4419,1.466,2.881,2.293,1.7531,1.7657,1.5321,1.7561,1.6526,3.0303,2.7487,2.375,2.2583,2.3755,1.9915,2.2821,1.2874,1.6532,2.3514,3.409,2.0103,2.1753,1.9168,2.3089,2.6147,1.898,2.5292,2.4602,3.6069,1.6371,2.3417,3.2707,2.2728,2.8817,2.5563,2.2121,3.2102,3.6178,3.0003,1.1604,1.143,1.1764,1.9738,2.9668,4.2603,4.5215,2.5282,2.018,2.2337,2.1959,2.1853,2.1608,2.215,2.443,2.8109,2.6284,2.5497,2.364,2.7095,2.4225,5.0302,2.6742,2.349,2.308,2.6406,3.2261,2.0232,1.7746,2.4767,2.9253,4.4218,5.6647,5.8492,4.1611,2.8658,2.5408,2.2921,2.1297,2.9005,1.5694,1.8367,2.9411,2.9321,2.1778,2.1603,3.0367,2.362,2.3977],"nll_by_pos":[[0,63,2.7073041750533684],[63,127,1.93150074718445],[127,191,1.8573811071948287],[191,255,1.7264932967846758],[255,319,1.7370224072791567],[319,383,1.6421402969102692],[383,447,1.6482493404973173],[447,511,1.6348332849238307],[511,575,1.6544704244411863],[575,639,1.6843151605571474],[639,703,1.6753518903552174],[703,767,1.684176951517917],[767,831,1.6742679870342796],[831,895,1.667515150854497],[895,959,1.6422943997232569],[959,1023,1.6188139392957965],[1023,1087,1.6532980224375795],[1087,1151,1.6181699064537711],[1151,1215,1.680030368535362],[1215,1279,1.6716400368462498],[1279,1343,1.6319343165910596],[1343,1407,1.6331452230404218],[1407,1471,1.6535491876185655],[1471,1535,1.6625502249775068],[1535,1599,1.723390442985115],[1599,1663,1.6643135385995989],[1663,1727,1.667737247475584],[1727,1791,1.671334283866135],[1791,1855,1.6317526468348138],[1855,1919,1.65701688702984],[1919,1983,1.676444416900009],[1983,2047,1.5922999697466347]],"mass_mean":0.9623092547321236,"mass_p01":0.5527180300153348,"mass_p50":0.9971825379318082,"window_tokens":2048}},"eval_meta":{"model":"qwen4","topk":64,"eval_set_sha256":"2b672bbd3afb0c1a13e9122ffa2fd8f76d8bee27c95b12c074b20efd90f82678"},"needle":{"model":"qwen4","summary":{"32768":1.0,"131072":1.0},"items":[{"length":32768,"depth":0.0,"correct":true,"answer":"9677226","prompt_tokens":32632},{"length":32768,"depth":0.111,"correct":true,"answer":"8574531","prompt_tokens":32632},{"length":32768,"depth":0.222,"correct":true,"answer":"2970681","prompt_tokens":32632},{"length":32768,"depth":0.333,"correct":true,"answer":"6542334","prompt_tokens":32632},{"length":32768,"depth":0.444,"correct":true,"answer":"6290827","prompt_tokens":32632},{"length":32768,"depth":0.556,"correct":true,"answer":"2894803","prompt_tokens":32632},{"length":32768,"depth":0.667,"correct":true,"answer":"1359620","prompt_tokens":32632},{"length":32768,"depth":0.778,"correct":true,"answer":"7789138","prompt_tokens":32632},{"length":32768,"depth":0.889,"correct":true,"answer":"9278407","prompt_tokens":32632},{"length":32768,"depth":1.0,"correct":true,"answer":"4148188","prompt_tokens":32631},{"length":131072,"depth":0.0,"correct":true,"answer":"6269402","prompt_tokens":130936},{"length":131072,"depth":0.111,"correct":true,"answer":"2945399","prompt_tokens":130936},{"length":131072,"depth":0.222,"correct":true,"answer":"9075018","prompt_tokens":130936},{"length":131072,"depth":0.333,"correct":true,"answer":"9114135","prompt_tokens":130936},{"length":131072,"depth":0.444,"correct":true,"answer":"7703664","prompt_tokens":130936},{"length":131072,"depth":0.556,"correct":true,"answer":"5064135","prompt_tokens":130936},{"length":131072,"depth":0.667,"correct":true,"answer":"4270258","prompt_tokens":130936},{"length":131072,"depth":0.778,"correct":true,"answer":"7676078","prompt_tokens":130936},{"length":131072,"depth":0.889,"correct":true,"answer":"5064168","prompt_tokens":130936},{"length":131072,"depth":1.0,"correct":true,"answer":"7411484","prompt_tokens":130935}]},"hashes":{"items:gsm8k":"c07783d449de69996c073410e159618f33caf27485c1bb2dea9a2a4f8d2a8eb0","items:ifeval":"91563d8492300cace07dc41c0c21f769fe7d79c47f46bd54fe03dc06089df079","items:mmlu_pro":"e23e3e1de585242e3ff8c265bc314f9b34718b11aabd54b625214c19064e2328","items:humaneval":"77da7ef3747c414099876a7a633bba803d6349f5387bfdfedc8f42a6ffc2e6c3","items:mbpp":"ab87c12073a8813261c6b93fc40269b6652dd607fcf7843ed963ad252db59818","items:bfcl":"1f7e96b0e3f09854e2a9bd17d3fe117bde283de8df03563911e2d025b942795f","items:lcb":"466f69464a4da2a9c9f504fd46a9a8f36d209cd381fce8f5cc80a1fc087426ac","eval-set ids":"2b672bbd3afb0c1a13e9122ffa2fd8f76d8bee27c95b12c074b20efd90f82678"},"partials":[],"caveats":["IFEval: 8 of 541 replies (1%) stopped at the token cap and count as wrong, so this score understates the model; with thinking off the harness's own limit applies (2048 tokens, 4096 for LiveCodeBench) and the model writes longer replies than that.","MMLU-Pro: 43 of 1000 replies (4%) stopped at the token cap and count as wrong, so this score understates the model; with thinking off the harness's own limit applies (2048 tokens, 4096 for LiveCodeBench) and the model writes longer replies than that.","HumanEval+: 4 of 164 replies (2%) stopped at the token cap and count as wrong, so this score understates the model; with thinking off the harness's own limit applies (2048 tokens, 4096 for LiveCodeBench) and the model writes longer replies than that.","MBPP+: 19 of 378 replies (5%) stopped at the token cap and count as wrong, so this score understates the model; with thinking off the harness's own limit applies (2048 tokens, 4096 for LiveCodeBench) and the model writes longer replies than that.","LiveCodeBench v6: 8 of 175 replies (5%) stopped at the token cap and count as wrong, so this score understates the model; with thinking off the harness's own limit applies (2048 tokens, 4096 for LiveCodeBench) and the model writes longer replies than that.","Output tokens per reply as the server counted them, mean (median): GSM8K 174 (144) \u00b7 IFEval 443 (318) \u00b7 MMLU-Pro 492 (339) \u00b7 HumanEval+ 334 (318) \u00b7 MBPP+ 277 (226) \u00b7 BFCL 115 (80) \u00b7 LiveCodeBench v6 783 (620)","GSM8K (0-shot chat) is scored by the reply's final answer (\\boxed{} or '####', else the last bold quantity or 'Answer:', else the final sentence's last amount), compared numerically, so $7.00 matches 7. lm-eval's stock flexible-extract score, kept per item, misreads such replies and reads several points lower.","MMLU-Pro is a fixed 1000-question subset and BFCL a 400-item subset of four categories."]};
+const ABOUT = {"gsm8k":{"label":"GSM8K","about":"Grade-school maths word problems (OpenAI, 2021). The model works out a number and only the final answer is checked, so it tests multi-step arithmetic reasoning."},"ifeval":{"label":"IFEval","about":"Instruction following (Google, 2023). Each prompt comes with rules a program can check, such as a word limit, a required format or a word to avoid; a reply passes only if it keeps every rule."},"mmlu_pro":{"label":"MMLU-Pro","about":"Knowledge and reasoning (TIGER-Lab, 2024): multiple-choice questions with up to ten options across 14 subjects, from law and medicine to physics and computer science. A harder successor of MMLU."},"humaneval":{"label":"HumanEval+","about":"Short Python programming tasks (OpenAI's HumanEval, 2021) with EvalPlus's extra tests. The model writes a function from its description, and the code is run against hidden tests: it passes or fails."},"mbpp":{"label":"MBPP+","about":"Basic Python programming problems (Google's MBPP, 2021) with EvalPlus's extra tests. The model writes a small function, and the code is run against hidden tests."},"bfcl":{"label":"BFCL","about":"Function calling (Berkeley Function Calling Leaderboard). Given tool definitions, the model has to choose the right function and fill in its arguments correctly, including cases with several calls or no fitting tool."},"lcb":{"label":"LiveCodeBench v6","about":"Competition programming problems (LiveCodeBench) from LeetCode, AtCoder and Codeforces, collected after most models' training data. Solutions are run against hidden tests."},"logprobs":{"label":"Logprobs","about":"How confidently the model predicts fixed text, token by token (perplexity), and how far a quantized build's predictions drift from the original's (KL divergence, top-1 agreement). The most sensitive view of quantization loss."},"needle":{"label":"Needle","about":"A seven-digit number hidden at ten depths in 32k and 128k tokens of filler text. Checks that one fact can still be found in a very long input."},"spec_parity":{"label":"Spec parity","about":"Whether the greedy output is identical with speculative decoding on and off, on fixed prompts. Any difference means the speculative path changes what the model says."},"mrcr":{"label":"MRCR 8-needle","about":"Long-context retrieval (OpenAI MRCR): eight identical asks hidden in a 64k- or 128k-token conversation, graded as the reply's match to the asked-for text. Where needle saturates at 100%, quantization damage first shows."}};  // task id -> {label, about}: what each benchmark measures, from suite.py
+const about = id => (ABOUT[id] || {}).about || "";
+const hint = id => about(id) ? `<span class="hint">${esc(about(id))}</span>` : "";
+const T = {"ref":{"bfcl":{"n":400,"mean":115,"median":80},"ifeval":{"n":541,"mean":443,"median":318},"lcb":{"n":175,"mean":783,"median":620},"gsm8k":{"n":1319,"mean":174,"median":144},"humaneval":{"n":164,"mean":334,"median":318},"mbpp":{"n":378,"mean":277,"median":226},"mmlu_pro":{"n":1000,"mean":492,"median":339}}};
+const $ = s => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const fmt = (v, d = 1) => (v == null || isNaN(v)) ? "–" : Number(v).toFixed(d);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sign = v => (v >= 0 ? "+" : "") + fmt(v, 2);
+const pfmt = p => p < 1e-3 ? p.toExponential(1) : fmt(p, 3);
+function el(tag, at = {}, parent) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (parent) parent.appendChild(e); return e; }
+function txt(parent, x, y, s, at = {}) { const t = el("text", { x, y, ...at }, parent); t.textContent = s; return t; }
+function svgIn(node, w, h) { node.innerHTML = ""; return el("svg", { viewBox: `0 0 ${w} ${h}`, width: "100%", role: "img" }, node); }
+const short = (s, w) => w < 560 ? s.replace("LiveCodeBench", "LCB") : s;
+const Wn = n => Math.max(300, Math.min(1040, n.clientWidth || 600));
+const W = id => Wn($(id));
+const hide = id => { const s = $(id); if (s) s.style.display = "none"; };
+function table(id, head, rows, numCols = []) {
+  const h = head.map((x, i) => `<th class="${numCols.includes(i) ? "num" : ""}">${x}</th>`).join("");
+  const b = rows.map(r => "<tr>" + r.map((x, i) => `<td class="${numCols.includes(i) ? "num" : ""}">${x}</td>`).join("") + "</tr>").join("");
+  const html = `<table><thead><tr>${h}</tr></thead><tbody>${b}</tbody></table>`;
+  if (typeof id === "string") $(id).innerHTML = html; else return html;
+}
+const tip = $("#tip");
+document.addEventListener("pointermove", e => {
+  const t = e.target.closest && e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.innerHTML = t.getAttribute("data-tip"); tip.style.display = "block";
+  const r = tip.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+});
+function status(kind, label) {
+  const c = { good: "var(--good)", crit: "var(--crit)", warn: "var(--warn)", wait: "var(--axis)" }[kind];
+  const icon = { good: "✓", crit: "✗", warn: "!", wait: "…" }[kind];
+  return `<span class="status"><span class="dot" style="background:${c}"></span>${icon} ${esc(label)}</span>`;
+}
+function xAxis(g, y, ticks, sx, f = v => v) {
+  for (const v of ticks) { const X = sx(v); el("line", { x1: X, x2: X, y1: 0, y2: y, stroke: "var(--grid)", "stroke-width": 1 }, g); txt(g, X, y + 16, f(v), { class: "tick", "text-anchor": "middle" }); }
+}
+const ARMS = Object.entries(D.arms || {});
+const ARMC = ["var(--s1)", "var(--s2)", "var(--s3)"];
+const LP = D.logprobs || {};
+const SETS = [["ppl-wiki", "var(--s1)"], ["ppl-code", "var(--s2)"], ["kld", "var(--s3)"]].filter(([k]) => LP[k]);
+const THINK = D.tasks.some(t => t.on);
+
+// ---------- header + tiles
+function header() {
+  $("#title").textContent = D.title;
+  const e = D.env || {};
+  const where = [e.precision, e.engine && (e.gpu ? `${e.engine} on ${e.gpu}` : e.engine) || e.gpu].filter(Boolean).join(", ");
+  $("#subtitle").textContent = [D.model, where, "greedy, seed 608"].filter(Boolean).join(" · ");
+  const chips = [`QualityBench ${D.qualitybench_version || ""}`.trim(), e.lm_eval && `lm-eval ${e.lm_eval}`, e.evalplus && `evalplus ${e.evalplus}`,
+    e.bfcl_eval && `BFCL ${e.bfcl_eval}`, D.generated && `generated ${D.generated}`].filter(Boolean);
+  $("#chips").innerHTML = chips.map((c, i) => `<span class="chip ${i ? "" : "proto"}">${esc(c)}</span>`).join("");
+  const nd = D.needle ? D.needle.items : [];
+  const tiles = [[`${D.tasks.length}`, "tasks scored", THINK ? "thinking off and on" : "thinking off is the reference"]];
+  if (D.tasks.length) {
+    const best = D.tasks.reduce((a, t) => a + t.off.acc, 0) / D.tasks.length;
+    const onTasks = D.tasks.filter(t => t.on);
+    if (onTasks.length) {  // paired report: the reference's mean and the thinking-on run's, side by side
+      const onMean = onTasks.reduce((a, t) => a + t.on.acc, 0) / onTasks.length;
+      const part = onTasks.length < D.tasks.length ? ` (${onTasks.length} tasks)` : "";
+      tiles.push([`${fmt(best)}% / ${fmt(onMean)}%`, "mean task accuracy", `thinking off / thinking on${part}, unweighted`]);
+    } else {
+      tiles.push([fmt(best) + "%", "mean task accuracy", "unweighted, over the tasks above"]);
+    }
+  }
+  if (LP["ppl-wiki"]) tiles.push([fmt(LP["ppl-wiki"].ppl, 3), "perplexity, wikitext-2", `${LP["ppl-wiki"].windows} × ${LP["ppl-wiki"].window_tokens || LP["ppl-wiki"].positions + 1} tokens`, "logprobs"]);
+  if (LP["ppl-code"]) tiles.push([fmt(LP["ppl-code"].ppl, 3), "perplexity, code", `${LP["ppl-code"].windows} × ${LP["ppl-code"].window_tokens || LP["ppl-code"].positions + 1} tokens`, "logprobs"]);
+  if (nd.length) tiles.push([`${nd.filter(x => x.correct).length}/${nd.length}`, "needle retrievals", [...new Set(nd.map(x => x.length / 1024 + "k"))].join(" and ") + " context", "needle"]);
+  if (LP.kld) tiles.push([fmt(100 * LP.kld.mass_mean, 1) + "%", `probability in top-${(D.eval_meta || {}).topk || 64}`, `KLD set mean; 1st pct ${fmt(100 * LP.kld.mass_p01, 1)}%`, "logprobs"]);
+  for (const [k, a] of ARMS) if (a.kld) tiles.push([fmt(a.kld.mean, 4), `mean KLD, ${a.label}`, a.top1 ? `top-1 agreement ${fmt(a.top1.agree, 2)}%` : "nats", "logprobs"]);
+  $("#tiles").innerHTML = tiles.map(t => `<div class="tile"><div class="v">${esc(t[0])}</div><div class="l">${esc(t[1])}</div><div class="n">${esc(t[2])}</div></div>`).join("");
+  [...$("#tiles").children].forEach((d, i) => { if (tiles[i][3] && about(tiles[i][3])) { d.classList.add("help"); d.setAttribute("data-tip", `<b>${esc(ABOUT[tiles[i][3]].label)}</b>${hint(tiles[i][3])}`); } });
+}
+
+// ---------- task scoreboard: grouped horizontal bars + Wilson whiskers
+function tasksChart() {
+  if (!D.tasks.length) { hide("#s-tasks"); return; }
+  const rows = THINK ? [["off", "var(--s1)", 4], ["on", "var(--s2)", 22]] : [["off", "var(--s1)", 8]];
+  if (!THINK) $("#s-tasks .legend").style.display = "none";
+  const w = W("#c-tasks"), L = Math.min(150, w * .3), R = 56, rowH = THINK ? 46 : 32, top = 6, h = top + D.tasks.length * rowH + 24;
+  const svg = svgIn($("#c-tasks"), w, h), sx = v => L + (w - L - R) * v / 100;
+  const g = el("g", {}, svg);
+  xAxis(g, h - 22, [0, 20, 40, 60, 80, 100], sx, v => v + "%");
+  D.tasks.forEach((t, i) => {
+    const y = top + i * rowH;
+    const lbl = txt(g, L - 10, y + (THINK ? 22 : 20), short(t.label, w), { class: about(t.id) ? "lbl help" : "lbl", "text-anchor": "end" });
+    if (about(t.id)) lbl.setAttribute("data-tip", `<b>${esc(t.label)}</b>${hint(t.id)}`);
+    rows.forEach(([k, c, dy]) => {
+      const r = t[k];
+      if (!r) { if (k === "on") txt(g, sx(0) + 4, y + dy + 12, "thinking on: not run", { class: "tick" }); return; }
+      const x0 = sx(0), x1 = sx(r.acc), bh = 14;
+      const tipS = `<b>${esc(t.label)}</b>${THINK ? " · thinking " + k : ""}<br>${r.k}/${r.n} = ${fmt(r.acc)}%<br>95% CI ${fmt(r.ci[0])}–${fmt(r.ci[1])}%${hint(t.id)}`;
+      el("path", { d: `M${x0},${y + dy}H${Math.max(x0, x1 - 4)}a4,4 0 0 1 4,4v${bh - 8}a4,4 0 0 1 -4,4H${x0}Z`, fill: c, "data-tip": tipS }, g);
+      el("line", { x1: sx(r.ci[0]), x2: sx(r.ci[1]), y1: y + dy + bh / 2, y2: y + dy + bh / 2, stroke: "var(--ink)", "stroke-width": 1.5, opacity: .55 }, g);
+      txt(g, Math.max(sx(r.ci[1]), x1) + 6, y + dy + 11, fmt(r.acc) + "%", { class: "val" });
+      el("rect", { x: x0, y: y + dy - 2, width: Math.max(8, x1 - x0) + 40, height: bh + 4, fill: "transparent", "data-tip": tipS }, g);
+    });
+  });
+  const head = ["Task", "Scored as", THINK ? "Off" : "Accuracy", "95% CI"].concat(THINK ? ["On", "On 95% CI"] : []);
+  table("#t-tasks", head, D.tasks.map(t => [esc(t.label), esc(t.how), `${t.off.k}/${t.off.n} (${fmt(t.off.acc)}%)`, `${fmt(t.off.ci[0])}–${fmt(t.off.ci[1])}`]
+    .concat(THINK ? [t.on ? `${t.on.k}/${t.on.n} (${fmt(t.on.acc)}%)` : '<span class="pending">not run</span>', t.on ? `${fmt(t.on.ci[0])}–${fmt(t.on.ci[1])}` : "–"] : [])),
+    THINK ? [2, 3, 4, 5] : [2, 3]);
+  aboutList();
+}
+
+// ---------- what the benchmarks measure: every task this report has a result for, in plain words
+function aboutList() {
+  const ids = D.tasks.map(t => t.id);
+  if (Object.keys(LP).length) ids.push("logprobs");
+  if ((D.needle || {}).items && D.needle.items.length) ids.push("needle");
+  if (ARMS.some(([, a]) => a.spec_parity)) ids.push("spec_parity");
+  const rows = ids.filter(id => about(id)).map(id => [esc(ABOUT[id].label), esc(about(id))]);
+  if (!rows.length) { hide("#about-tasks-d"); return; }
+  table("#about-tasks", ["Benchmark", "What it measures"], rows);
+}
+
+// ---------- how much the model writes (T: local data from beside the results file, not part of the document)
+function tokensTable() {
+  // the base run and, when there is one, the run it is read against: thinking on, or the gate arm
+  const arm = T && ARMS.find(([k]) => Object.keys((T.arms || {})[k] || {}).length);
+  const base = !T ? null : [T.on ? "thinking off" : arm ? "reference" : "this run", T.ref || {}];
+  const other = !T ? null : T.on ? ["thinking on", T.on] : arm ? [arm[1].label, T.arms[arm[0]]] : null;
+  const cols = [base, other].filter(Boolean);
+  const rows = D.tasks.filter(t => cols.some(([, c]) => c[t.id]));
+  if (!rows.length) { hide("#s-tokens"); return; }
+  const n = v => Math.round(v).toLocaleString("en-US");
+  const big = v => v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? Math.round(v / 1e3) + "k" : n(v);
+  const total = s => s.mean * s.n;  // whole tokens × replies: within half a token per reply of the exact sum
+  const ratio = (a, b) => b / a >= 1 ? `×${(b / a).toFixed(1)}` : `÷${(a / b).toFixed(1)}`;
+  const cell = (f, s, o) => other ? `${s ? f(s) : "–"} → ${o ? f(o) : "–"}` : s ? f(s) : "–";
+  const whole = (s, o) => cell(x => big(total(x)), s, o) + (other && s && o ? ` (${ratio(total(s), total(o))})` : "");
+  const body = rows.map(t => {
+    const s = base[1][t.id], o = other && other[1][t.id];
+    return [esc(t.label), cell(x => n(x.median), s, o), whole(s, o)];
+  });
+  // the whole suite, for each run that counted every task above
+  const sum = c => rows.every(t => c[t.id]) ? { n: 1, mean: rows.reduce((a, t) => a + total(c[t.id]), 0) } : null;
+  const all = cols.map(([, c]) => sum(c));
+  if (all.some(Boolean)) body.push(["<b>All tasks</b>", "", `<b>${whole(all[0], other ? all[1] : null)}</b>`]);
+  table("#t-tokens", ["Task", "Typical reply", "Whole benchmark"], body, [1, 2]);
+  // the lede's last sentence and the note under the table
+  const share = c => { const th = rows.filter(t => c[t.id] && c[t.id].thinking); if (!th.length) return null;
+    return 100 * th.reduce((a, t) => a + c[t.id].thinking.mean * c[t.id].n, 0) / th.reduce((a, t) => a + total(c[t.id]), 0); };
+  const thinkSide = other && share(other[1]) != null ? other[1] : share(base[1]) != null ? base[1] : null;
+  $("#tokens-how").textContent = [other ? `Each cell shows ${base[0]} → ${other[0]}.` : "",
+    thinkSide ? `Thinking made up ${Math.round(share(thinkSide))}% of the tokens ${other ? `with ${(thinkSide === other[1] ? other : base)[0]}` : "in this run"}.` : ""].filter(Boolean).join(" ");
+  const missing = cols.filter(([, c]) => rows.some(t => !c[t.id])).map(([l]) => l);
+  $("#tokens-note").textContent = "Typical reply: half the replies were shorter, half longer. Whole benchmark: every token " +
+    "for every question in the task, so replies that ran to the token limit count fully here but barely move the typical reply." +
+    (missing.length ? ` The server reported no token counts for some tasks of ${missing.join(" and ")}.` : "");
+}
+
+// ---------- paired deltas (thinking on vs off, or an arm vs the reference) + discordant pairs
+function deltaDots(node, rows, color, labA, labB) {
+  const rowH = 34, top = 8, w = Wn(node), L = 120, R = 70, h = top + Math.max(1, rows.length) * rowH + 26, svg = svgIn(node, w, h), g = el("g", {}, svg);
+  const ext = Math.max(4, ...rows.map(([, q]) => Math.max(Math.abs(q.ci[0]), Math.abs(q.ci[1])))) * 1.15;
+  const sx = v => L + (w - L - R) * (v + ext) / (2 * ext);
+  const step = ext > 8 ? 4 : 2, ticks = []; for (let v = -Math.floor(ext / step) * step; v <= ext; v += step) ticks.push(v);
+  xAxis(g, h - 24, ticks, sx, v => (v > 0 ? "+" : "") + v);
+  el("line", { x1: sx(0), x2: sx(0), y1: 0, y2: h - 24, stroke: "var(--axis)", "stroke-width": 1.5 }, g);
+  if (D.gates && D.gates.task_delta_pts != null && ARMS.length && labA !== "thinking on") {
+    const X = sx(Math.max(-ext, D.gates.task_delta_pts));
+    el("line", { x1: X, x2: X, y1: 0, y2: h - 24, stroke: "var(--crit)", "stroke-width": 1, "stroke-dasharray": "4 3", opacity: .7 }, g);
+  }
+  rows.forEach(([label, q], i) => {
+    const y = top + i * rowH + 12, sig = q.ci[0] > 0 || q.ci[1] < 0;
+    const tipS = `<b>${esc(label)}</b><br>change ${sign(q.delta)} pts<br>95% CI ${sign(q.ci[0])} to ${sign(q.ci[1])}<br>McNemar p = ${pfmt(q.p)}<br>right only ${esc(labA)}: ${q.test_only} · only ${esc(labB)}: ${q.ref_only}`;
+    txt(g, L - 10, y + 4, short(label, w), { class: "lbl", "text-anchor": "end" });
+    el("line", { x1: sx(q.ci[0]), x2: sx(q.ci[1]), y1: y, y2: y, stroke: "var(--ink)", "stroke-width": 2, "stroke-linecap": "round", opacity: .7 }, g);
+    el("circle", { cx: sx(q.delta), cy: y, r: 5.5, fill: color, stroke: "var(--surface)", "stroke-width": 2, "data-tip": tipS }, g);
+    txt(g, w - R + 8, y + 4, `${sign(q.delta)}${sig ? "" : " n.s."}`, { class: "val" });
+    el("rect", { x: L, y: y - 12, width: w - L - R, height: 24, fill: "transparent", "data-tip": tipS }, g);
+  });
+}
+function thinkCharts() {
+  const P = D.tasks.filter(t => t.paired);
+  if (!P.length) { hide("#s-think"); return; }
+  deltaDots($("#c-delta"), P.map(t => [t.label, t.paired]), "var(--s2)", "thinking on", "thinking off");
+  { // discordant mirrored bars
+    const rowH = 34, top = 8, w = W("#c-disc"), L = 120, R = 16, h = top + P.length * rowH + 26, svg = svgIn($("#c-disc"), w, h), g = el("g", {}, svg);
+    const mx = Math.max(10, ...P.map(t => Math.max(t.paired.ref_only, t.paired.test_only))) * 1.2;
+    const mid = L + (w - L - R) / 2, sx = v => (w - L - R) / 2 * v / mx;
+    const st = [5, 10, 20, 25, 50, 100, 200].find(v => mx / v <= 3) || 500, ticks = [];
+    for (let v = -Math.floor(mx / st) * st; v <= mx; v += st) ticks.push(v);
+    xAxis(g, h - 24, ticks, v => mid + sx(v), v => Math.abs(v));
+    el("line", { x1: mid, x2: mid, y1: 0, y2: h - 24, stroke: "var(--axis)", "stroke-width": 1.5 }, g);
+    P.forEach((t, i) => {
+      const y = top + i * rowH + 4, q = t.paired, bh = 16;
+      const tipS = `<b>${esc(t.label)}</b><br>right only with thinking on: ${q.test_only}<br>right only with thinking off: ${q.ref_only}<br>${q.n} items`;
+      txt(g, L - 10, y + 12, short(t.label, w), { class: "lbl", "text-anchor": "end" });
+      const a = sx(q.ref_only), b = sx(q.test_only);
+      if (a > 0) el("path", { d: `M${mid - 1},${y}H${mid - a + 4}a4,4 0 0 0 -4,4v${bh - 8}a4,4 0 0 0 4,4H${mid - 1}Z`, fill: "var(--s1)", "data-tip": tipS }, g);
+      if (b > 0) el("path", { d: `M${mid + 1},${y}H${mid + b - 4}a4,4 0 0 1 4,4v${bh - 8}a4,4 0 0 1 -4,4H${mid + 1}Z`, fill: "var(--s2)", "data-tip": tipS }, g);
+      txt(g, mid - a - 6, y + 12, q.ref_only, { class: "val", "text-anchor": "end" });
+      txt(g, mid + b + 6, y + 12, q.test_only, { class: "val" });
+    });
+  }
+  table("#t-think", ["Task", "Items", "Off", "On", "Change (pts)", "95% CI", "Right only off", "Right only on", "McNemar p"],
+    P.map(t => { const q = t.paired; return [esc(t.label), q.n, fmt(t.off.acc) + "%", fmt(t.on.acc) + "%", sign(q.delta), `${sign(q.ci[0])} to ${sign(q.ci[1])}`, q.ref_only, q.test_only, pfmt(q.p)]; }), [1, 2, 3, 4, 6, 7, 8]);
+}
+
+// ---------- logprob panels
+function lpCharts() {
+  if (!SETS.length) { hide("#s-lp"); return; }
+  $("#lg-pos").innerHTML = SETS.map(([k, c]) => `<span><i style="background:${c}"></i>${esc(LP[k].label)}</span>`).join("");
+  { // mean NLL by position, crosshair tooltip
+    const w = W("#c-pos"), L = 40, R = 70, T = 8, h = 230, B = 26, svg = svgIn($("#c-pos"), w, h), g = el("g", {}, svg);
+    const all = SETS.flatMap(([k]) => LP[k].nll_by_pos.map(b => b[2])), ymax = Math.max(.5, Math.ceil(Math.max(...all) * 2) / 2), n = LP[SETS[0][0]].positions;
+    const sx = p => L + (w - L - R) * p / n, sy = v => T + (h - T - B) * (1 - v / ymax);
+    for (let v = 0; v <= ymax + 1e-9; v += ymax > 3 ? 1 : .5) { el("line", { x1: L, x2: w - R, y1: sy(v), y2: sy(v), stroke: "var(--grid)" }, g); txt(g, L - 6, sy(v) + 4, fmt(v, 1), { class: "tick", "text-anchor": "end" }); }
+    [0, .25, .5, .75, 1].forEach(f => txt(g, sx(Math.round(f * n)), h - 8, Math.round(f * n), { class: "tick", "text-anchor": "middle" }));
+    const ends = [];
+    SETS.forEach(([k, c]) => {
+      const pts = LP[k].nll_by_pos.map(b => [sx((b[0] + b[1]) / 2), sy(b[2])]);
+      el("path", { d: "M" + pts.map(p => p.join(",")).join("L"), fill: "none", stroke: c, "stroke-width": 2, "stroke-linejoin": "round" }, g);
+      const last = pts[pts.length - 1]; ends.push({ x: last[0] + 6, y: last[1] + 4, s: LP[k].label });
+    });
+    ends.sort((a, b) => a.y - b.y).forEach((e, i, A) => { if (i && e.y - A[i - 1].y < 14) e.y = A[i - 1].y + 14; txt(g, e.x, e.y, e.s, { class: "val" }); });
+    const cross = el("line", { y1: T, y2: h - B, stroke: "var(--axis)", "stroke-width": 1, opacity: 0 }, g);
+    const hit = el("rect", { x: L, y: T, width: w - L - R, height: h - T - B, fill: "transparent" }, g);
+    const bins = LP[SETS[0][0]].nll_by_pos;
+    hit.addEventListener("pointermove", e => {
+      const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * w / r.width, i = Math.max(0, Math.min(bins.length - 1, Math.floor((px - L) / (w - L - R) * bins.length)));
+      const b0 = bins[i]; cross.setAttribute("x1", sx((b0[0] + b0[1]) / 2)); cross.setAttribute("x2", sx((b0[0] + b0[1]) / 2)); cross.setAttribute("opacity", 1);
+      hit.setAttribute("data-tip", `<b>positions ${b0[0]}–${b0[1] - 1}</b><br>` + SETS.map(([k]) => `${esc(LP[k].label)}: ${fmt(LP[k].nll_by_pos[i][2], 3)} nats`).join("<br>"));
+    });
+    hit.addEventListener("pointerleave", () => cross.setAttribute("opacity", 0));
+  }
+  { // per-window perplexity strip plot (log scale)
+    const w = W("#c-win"), L = 80, R = 16, rowH = 56, h = 8 + SETS.length * rowH + 26, svg = svgIn($("#c-win"), w, h), g = el("g", {}, svg);
+    const all = SETS.flatMap(([k]) => LP[k].win_ppl), lo = Math.log10(Math.min(...all) * .9), hi = Math.log10(Math.max(...all) * 1.1);
+    const sx = v => L + (w - L - R) * (Math.log10(v) - lo) / (hi - lo);
+    const ticks = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 500].filter(v => Math.log10(v) >= lo && Math.log10(v) <= hi);
+    xAxis(g, h - 24, ticks, sx, v => v);
+    SETS.forEach(([k, c], i) => {
+      const y = 8 + i * rowH + rowH / 2 - 6, s = LP[k];
+      txt(g, L - 10, y + 4, s.label, { class: "lbl", "text-anchor": "end" });
+      let rng = 608; const jit = () => ((rng = (rng * 16807) % 2147483647) / 2147483647 - .5) * 22;
+      s.win_ppl.forEach((v, j) => el("circle", { cx: sx(v), cy: y + jit(), r: 3, fill: c, opacity: .75, "data-tip": `<b>${esc(s.label)}</b> window ${j}<br>perplexity ${fmt(v, 3)}` }, g));
+      el("line", { x1: sx(s.ppl), x2: sx(s.ppl), y1: y - 16, y2: y + 16, stroke: "var(--ink)", "stroke-width": 2 }, g);
+      txt(g, sx(s.ppl) + 5, y - 16, `pooled ${fmt(s.ppl, 2)}`, { class: "val" });
+    });
+  }
+  const k = (D.eval_meta || {}).topk || 64;
+  table("#t-lp", ["Set", "Windows × positions", "Perplexity", `Top-${k} mass, mean`, `Top-${k} mass, 1st pct`, "Loss, first bin", "Loss, last bin"],
+    SETS.map(([key]) => { const s = LP[key], b = s.nll_by_pos; return [esc(s.label), `${s.windows} × ${s.positions}`, fmt(s.ppl, 4), fmt(100 * s.mass_mean, 2) + "%", fmt(100 * s.mass_p01, 2) + "%", fmt(b[0][2], 3), fmt(b[b.length - 1][2], 3)]; }), [1, 2, 3, 4, 5, 6]);
+}
+
+// ---------- needle heatmap (status cells, icon + label)
+function needleChart() {
+  if (!D.needle || !D.needle.items.length) { hide("#s-needle"); return; }
+  const it = D.needle.items, lens = [...new Set(it.map(x => x.length))].sort((a, b) => a - b), deps = [...new Set(it.map(x => x.depth))].sort((a, b) => a - b);
+  const w = W("#c-needle"), L = 70, top = 22, ch = 34, h = top + lens.length * ch + 8, svg = svgIn($("#c-needle"), w, h), g = el("g", {}, svg);
+  const cw = (w - L) / deps.length;
+  deps.forEach((d, j) => txt(g, L + j * cw + cw / 2, 14, Math.round(100 * d) + "%", { class: "tick", "text-anchor": "middle" }));
+  lens.forEach((Ln, i) => {
+    txt(g, L - 10, top + i * ch + ch / 2 + 4, (Ln / 1024) + "k", { class: "lbl", "text-anchor": "end" });
+    deps.forEach((d, j) => {
+      const x = it.find(q => q.length === Ln && q.depth === d);
+      if (!x) return;
+      const ok = x.correct;
+      const tipS = `<b>${Ln / 1024}k context, depth ${Math.round(100 * d)}%</b><br>${ok ? "✓ retrieved" : "✗ missed"}${x.prompt_tokens ? `<br>${x.prompt_tokens} prompt tokens` : ""}`;
+      el("rect", { x: L + j * cw + 1, y: top + i * ch + 1, width: cw - 2, height: ch - 2, rx: 4, fill: ok ? "var(--good)" : "var(--crit)", opacity: .9, "data-tip": tipS }, g);
+      txt(g, L + j * cw + cw / 2, top + i * ch + ch / 2 + 5, ok ? "✓" : "✗", { "text-anchor": "middle", style: "fill:#fff;font-weight:700;font-size:14px;pointer-events:none" });
+    });
+  });
+  table("#t-needle", ["Context", ...deps.map(d => Math.round(100 * d) + "%")], lens.map(Ln => [(Ln / 1024) + "k", ...deps.map(d => { const x = it.find(q => q.length === Ln && q.depth === d); return !x ? "–" : x.correct ? "✓" : "✗"; })]));
+}
+
+// ---------- MRCR 8-needle: one cell per conversation, coloured by its match ratio
+function mrcrChart() {
+  if (!D.mrcr || !D.mrcr.items.length) { hide("#s-mrcr"); return; }
+  const it = D.mrcr.items, lens = [...new Set(it.map(x => x.length))].sort((a, b) => a - b), S = D.mrcr.summary || {};
+  const w = W("#c-mrcr"), L = 70, top = 6, ch = 30, h = top + lens.length * ch + 8, svg = svgIn($("#c-mrcr"), w, h), g = el("g", {}, svg);
+  const col = r => r >= 0.9 ? "var(--good)" : r >= 0.5 ? "var(--warn)" : "var(--crit)";
+  const mean = (rows, k) => { const v = rows.map(x => x[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const anyThink = it.some(x => x.reasoning_tokens != null) || Object.values(S).some(s => s.reasoning_tokens != null);
+  lens.forEach((Ln, i) => {
+    const row = it.filter(x => x.length === Ln).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), cw = (w - L) / row.length;
+    txt(g, L - 10, top + i * ch + ch / 2 + 4, (Ln / 1024) + "k", { class: "lbl", "text-anchor": "end" });
+    row.forEach((x, j) => el("rect", { x: L + j * cw + 0.5, y: top + i * ch + 2, width: Math.max(1, cw - 1), height: ch - 4, rx: 2, fill: col(x.ratio), opacity: .9,
+      "data-tip": `<b>${Ln / 1024}k context, item ${esc(x.id)}</b><br>match ratio ${fmt(x.ratio, 3)}${x.prompt_tokens ? `<br>${x.prompt_tokens.toLocaleString()} prompt tokens` : ""}${x.completion_tokens ? `<br>${x.completion_tokens.toLocaleString()} reply tokens${x.reasoning_tokens != null ? ` (${x.reasoning_tokens.toLocaleString()} thinking)` : ""}` : ""}` }, g));
+  });
+  const tok = v => v == null ? "–" : Math.round(v).toLocaleString();
+  table("#t-mrcr", ["Context", "Conversations", "Mean match", "Median ratio", "Ratio ≥ 0.9", "Prefix missing", "Hit token cap", "Prompt tokens", "Reply tokens", ...(anyThink ? ["of which thinking"] : [])],
+    lens.map(Ln => { const s = S[String(Ln)] || {}, row = it.filter(x => x.length === Ln), m = s.mean != null ? s.mean : row.reduce((a, x) => a + x.ratio, 0) / row.length;
+      return [(Ln / 1024) + "k", row.length, fmt(100 * m, 1) + "%", s.p50 != null ? fmt(s.p50, 3) : "–", row.filter(x => x.ratio >= 0.9).length, s.prefix_fail != null ? s.prefix_fail : "–", s.capped != null ? s.capped : "–",
+        tok(s.prompt_tokens != null ? s.prompt_tokens : mean(row, "prompt_tokens")), tok(s.completion_tokens != null ? s.completion_tokens : mean(row, "completion_tokens")),
+        ...(anyThink ? [tok(s.reasoning_tokens != null ? s.reasoning_tokens : mean(row, "reasoning_tokens"))] : [])]; }), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  $("#mrcr-tokens").textContent = "Prompt and reply tokens are per conversation, as the server counted them, so prompt tokens show the context length in this model's own tokenizer.";
+}
+
+// ---------- thresholds
+function thresholds() {
+  const T = D.thresholds || [];
+  if (!T.length) { hide("#s-thr"); return; }
+  const h = (D.hashes || {})["THRESHOLDS.md"];
+  $("#thr-lede").innerHTML = `Fixed before the comparison ran${h ? ` (thresholds file <span class="mono">${esc(h.slice(0, 12))}…</span>)` : ""}. Each row is scored on a compared run against this reference; none is a verdict on the reference itself.`;
+  const keys = ARMS.map(([k]) => k);
+  table("#t-thr", ["#", "Metric", "Pass if", ...ARMS.map(([, a]) => esc(a.label))], T.map(t => [esc(t.id), esc(t.metric), esc(t.rule),
+    ...(keys.length ? keys.map(k => { const r = (t.results || {})[k]; return r ? status(r.pass ? "good" : "crit", r.value || (r.pass ? "pass" : "fail")) : status("wait", "not measured"); }) : [])]));
+}
+
+// ---------- compared runs (arms)
+function armHist(node, a, c) {
+  const hst = a.kld.hist, w = Wn(node), L = 36, R = 10, T = 8, B = 26, h = 170, svg = svgIn(node, w, h), g = el("g", {}, svg);
+  const n = hst.counts.length, mx = Math.max(...hst.counts, 1), bw = (w - L - R) / n, sy = v => T + (h - T - B) * (1 - v / mx);
+  hst.counts.forEach((v, i) => {
+    if (!v) return;
+    el("rect", { x: L + i * bw + .5, y: sy(v), width: Math.max(1, bw - 1), height: h - B - sy(v), fill: c, opacity: .85,
+      "data-tip": `<b>KLD ${hst.edges[i].toExponential(1)}–${hst.edges[i + 1].toExponential(1)} nats</b><br>${v.toLocaleString()} positions` }, g);
+  });
+  const lx = v => L + (w - L - R) * (Math.log10(v) - Math.log10(hst.edges[0])) / (Math.log10(hst.edges[n]) - Math.log10(hst.edges[0]));
+  [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10, 100].filter(v => v >= hst.edges[0] && v <= hst.edges[n]).forEach(v => txt(g, lx(v), h - 8, v >= 1 ? v : v.toExponential(0), { class: "tick", "text-anchor": "middle" }));
+  const m = lx(Math.max(hst.edges[0], a.kld.mean));
+  el("line", { x1: m, x2: m, y1: T, y2: h - B, stroke: "var(--ink)", "stroke-width": 1.5 }, g);
+  txt(g, m + 4, T + 10, `mean ${fmt(a.kld.mean, 4)}`, { class: "val" });
+}
+function arms() {
+  if (!ARMS.length) { hide("#s-compare"); return; }
+  $("#arms-lede").textContent = D.arms_note || "Each compared run answered the same items and scored the same token windows as this reference.";
+  const box = $("#arms"); box.innerHTML = "";
+  ARMS.forEach(([k, a], i) => {
+    const c = ARMC[i % 3], div = document.createElement("div"); div.className = "arm"; box.appendChild(div);
+    const kv = [];
+    if (a.kld) kv.push(["Mean KLD", `${fmt(a.kld.mean, 4)} nats (median ${fmt(a.kld.p50, 4)}, p99 ${fmt(a.kld.p99, 3)})`]);
+    if (a.top1) kv.push(["Top-1 agreement", `${fmt(a.top1.agree, 2)}%${a.top1.n ? ` of ${a.top1.n.toLocaleString()} positions` : ""}`]);
+    for (const [s, p] of Object.entries(a.ppl || {})) kv.push([`Perplexity, ${esc((LP[s] || {}).label || s)}`, `${fmt(p.ref, 4)} → ${fmt(p.arm, 4)} (${sign(p.delta_pct)}%)`]);
+    if (a.mrcr) kv.push(["MRCR 8-needle match", `${fmt(a.mrcr.ref, 1)}% → ${fmt(a.mrcr.arm, 1)}% (${sign(a.mrcr.delta)} pts, 95% CI ${sign(a.mrcr.ci[0])} to ${sign(a.mrcr.ci[1])}, ${a.mrcr.n} conversations)`]);
+    if (a.spec_parity) kv.push(["Spec parity", `${a.spec_parity.n - a.spec_parity.mismatches.length}/${a.spec_parity.n} prompts identical`]);
+    div.innerHTML = `<h3><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${c};margin-right:6px"></i>${esc(a.label)}</h3>` +
+      (a.description ? `<p class="lede" style="margin-bottom:8px">${esc(a.description)}</p>` : "") +
+      `<div class="kv">${kv.map(([x, y]) => `<div>${x}</div><div>${y}</div>`).join("")}</div>` +
+      `<div class="grid2" style="margin-top:12px"><div>${a.kld ? "<h3>KLD per position (log bins)</h3><div class=\"chart hist\"></div>" : ""}</div>` +
+      `<div>${a.tasks ? "<h3>Task accuracy change vs reference (points)</h3><div class=\"chart dd\"></div>" : ""}</div></div>`;
+    if (a.kld) armHist(div.querySelector(".hist"), a, c);
+    if (a.tasks) {
+      const lab = Object.fromEntries(D.tasks.map(t => [t.id, t.label]));
+      const rows = Object.entries(a.tasks).map(([t, q]) => [lab[t] || t, q]);
+      deltaDots(div.querySelector(".dd"), rows, c, a.label, "reference");
+      div.insertAdjacentHTML("beforeend", `<details><summary>Table view</summary>${table(null, ["Task", "Items", "Change (pts)", "95% CI", "Right only ref", "Right only this run", "McNemar p"],
+        rows.map(([l, q]) => [esc(l), q.n, sign(q.delta), `${sign(q.ci[0])} to ${sign(q.ci[1])}`, q.ref_only, q.test_only, pfmt(q.p)]), [1, 2, 4, 5, 6])}</details>`);
+    }
+    if (a.spec_parity && a.spec_parity.mismatches.length)
+      div.insertAdjacentHTML("beforeend", `<details><summary>Spec parity mismatches</summary>${table(null, ["Prompt", "Token", "This run", "Reference", "Top-2 gap"],
+        a.spec_parity.mismatches.map(m => [m.i, m.token, `<code>${esc(m.a)}</code>`, `<code>${esc(m.b)}</code>`, m.a_top2_gap == null ? "–" : fmt(m.a_top2_gap, 4)]), [0, 1, 4])}</details>`);
+  });
+}
+
+// ---------- notes, repro
+function notes() {
+  const n = [...(D.caveats || []), ...(D.partials || []).map(p => `Incomplete: ${p}.`)];
+  if (!n.length) { hide("#s-notes"); return; }
+  $("#notes").innerHTML = n.map(x => `<li>${esc(x)}</li>`).join("");
+}
+function repro() {
+  const e = D.env || {}, harness = [e.lm_eval && `lm-eval ${e.lm_eval}`, e.evalplus && `evalplus ${e.evalplus}`, e.bfcl_eval && `BFCL ${e.bfcl_eval}`].filter(Boolean).join(" · ");
+  const kv = [["Model", esc(D.model)], ["Date", esc(e.date)], ["Precision", esc(e.precision)], ["Engine", esc(e.engine)], ["GPU", esc(e.gpu)], ["Harnesses", esc(harness)],
+    ["evalplus image", e.evalplus_image ? `<span class="mono">${esc(e.evalplus_image)}</span>` : ""], ["Scoring sandbox", esc(e.sandbox)],
+    ["Eval windows", SETS.length ? esc(SETS.map(([k]) => `${LP[k].label} ${LP[k].windows} × ${LP[k].window_tokens || LP[k].positions + 1}`).join(" · ") + ` · top-${(D.eval_meta || {}).topk || 64}`) : ""],
+    ["Thinking-on runs", esc((D.think_dirs || []).join(", "))]].filter(([, v]) => v);
+  $("#kv-env").innerHTML = kv.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join("");
+  $("#kv-hash").innerHTML = Object.entries(D.hashes || {}).filter(([, v]) => v).map(([k, v]) => `<div>${esc(k)}</div><div class="mono">${esc(v)}</div>`).join("");
+  $("#foot").textContent = `QualityBench ${D.qualitybench_version || ""} report · github.com/launch80/QualityBench · a self-contained file, no network access needed to view.`;
+}
+// theme toggle: auto -> light -> dark
+const modes = ["auto", "light", "dark"]; let mi = 0;
+try { const s = localStorage.getItem("qb-theme"); if (s) mi = Math.max(0, modes.indexOf(s)); } catch (e) {}
+function applyTheme() { const m = modes[mi]; if (m === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", m); $("#theme").textContent = "Theme: " + m; }
+$("#theme").addEventListener("click", () => { mi = (mi + 1) % 3; try { localStorage.setItem("qb-theme", modes[mi]); } catch (e) {} applyTheme(); });
+applyTheme();
+function draw() { tasksChart(); thinkCharts(); lpCharts(); needleChart(); mrcrChart(); arms(); }
+header(); draw(); tokensTable(); thresholds(); notes(); repro();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 120); });
+
+</script>
+</body>
+</html>
