@@ -5,7 +5,7 @@
 **Paiton makes local AI models run fast on the AMD Radeon AI PRO R9700.** On one 32 GB card Qwen4-35B-A3B reads
 prompts of about 6,000 to 24,000 tokens at more than 14,000 tokens per second by default (3-bit and 4-bit weights),
 decodes at 369 tokens per second for one request (3-bit, BetterBench weighted) and takes 262,144 tokens of context per request (up
-to 499,712 with the 3-bit weights). It also reads images, opt-in
+to 499,712 with the 3-bit weights, 1,046,528 with `--kv-host auto`). It also reads images, opt-in
 with `--vision`.
 
 Chat and coding models run in regular vLLM with the Paiton plugin and our own GPU kernels, behind an OpenAI-compatible
@@ -28,9 +28,15 @@ Since r2.4 both read prompts with fast prefill by default; add `--exact-prefill`
 KV cache. Add `--prefix-cache` so that a prompt that starts like a recent one reuses the cached part, and `--vision`
 to send images.
 
+Since r2.5, `--kv-host auto` keeps a 3-bit KV cache on the card: more than 2 million KV tokens with the 3-bit weights
+and 1,494,586 with the 4-bit weights, up to 1,046,528 tokens per request, with no host RAM. It costs a little accuracy
+and prompt-reading speed ([details](models/Qwen4-35B-A3B/README.md#1m-context---kv-host)); `--kv-host fp8` keeps the
+r2.4 path.
+
 ```bash
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --kv-host auto   # 3-bit KV cache, up to 1,046,528 tokens per request
 ```
 
 The server answers on this machine only (127.0.0.1:8000). To serve other machines, add `--listen 0.0.0.0 --api-key KEY`.
@@ -59,7 +65,7 @@ same within noise, with the 3-bit build taking at least 15 % less card memory
 ([model guide](models/Qwen4-35B-A3B/README.md#qualitybench-on-one-r9700)).
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
-[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4) ·
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5) ·
 [3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4) ·
 [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) ·
@@ -200,14 +206,19 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 14 December, Qwen4-35B-A3B r2.4 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4): fast prefill by default on
+**Latest release:** 19 December, Qwen4-35B-A3B r2.5 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5): `--kv-host auto` now keeps a
+3-bit KV cache on the card, more than 2 million KV tokens with the 3-bit weights and 1,494,586 with the 4-bit weights,
+up to 1,046,528 tokens per request with no host RAM; `--kv-host fp8` keeps the r2.4 path.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5) · [Model guide](models/Qwen4-35B-A3B/README.md).
+
+Before that, on 14 December: Qwen4-35B-A3B r2.4 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4): fast prefill by default on
 every weight set (`--exact-prefill` for the exact output and the largest KV cache), 369 tok/s weighted decode for one
 request and 843 tok/s at 8 requests on the 3-bit set, 1M context with `--kv-host auto` on both weight sets, a fix for a rare memory fault with
 fast prefill ([issue 39](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/39)), and a BetterBench
 head-to-head on the same card.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4) · [Model guide](models/Qwen4-35B-A3B/README.md).
 
-Before that, on 11 December: Qwen4-35B-A3B r2.3 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3): a fix for `--prefix-cache`,
+Earlier, on 11 December: Qwen4-35B-A3B r2.3 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261211-r2.3): a fix for `--prefix-cache`,
 where long replies could fall into an endless repeat ([issue 37](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/37)), faster prompt reading (13,830 tok/s
 on a 23,560-token prompt with `--fast-prefill` on the 3-bit set) and decode (813.0 tok/s at 8 requests on 3-bit,
 389.0 tok/s at 2 requests on 4-bit instead of 303.4), a prompt cached with `--prefix-cache` reusable after more new prompts

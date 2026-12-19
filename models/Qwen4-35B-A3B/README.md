@@ -6,8 +6,9 @@ There are two weight sets in one container image, and our drafter Paiton-Q4-35B-
 every weight set reads prompts with fast prefill by default; `--exact-prefill` gives the exact output and a larger KV
 cache ([Fast prefill](#fast-prefill-is-the-default-since-r24)). Image input is opt-in with `--vision`. Prefix caching
 is opt-in with `--prefix-cache`: a prompt that starts like a recent one reuses the cached part. With the opt-in
-`--kv-host auto` either weight set takes up to 1,046,528 tokens in one request and keeps the KV cache of the older tokens
-in host RAM ([1M context](#1m-context-with-host-ram---kv-host)).
+`--kv-host auto` the card keeps a 3-bit KV cache for the attention layers: more than 2 million KV tokens with the 3-bit
+weights, up to 1,046,528 tokens in one request, and no host RAM. `--kv-host fp8` is the r2.4 path: less KV cache on the
+card, the older blocks in host RAM, and slightly higher accuracy ([1M context](#1m-context---kv-host)).
 
 All numbers in the 3-bit and 4-bit tables below: one R9700 (32 GB, 300 W), r2.4 image, one server at a time. Prompt sizes are measured
 tokens. Weighted decode is the BetterBench combined score for one request ([How we measured these tables](#how-we-measured-these-tables)). Totals for
@@ -42,8 +43,8 @@ start with `--exact-prefill`; prompt reading is then slower:
 
 † Measured on the release candidate.
 
-For 1M context you need no extra flag: `--kv-host auto` always takes the exact prompt path on its own (the server
-refuses `--fast-prefill` together with `--kv-host`).
+For 1M context add `--kv-host auto` (3-bit KV cache on the card) or `--kv-host fp8` (older KV blocks in host RAM).
+Both take the exact prompt path on their own (the server refuses `--fast-prefill` together with `--kv-host`).
 
 **Faster than every other engine we tested on one R9700: BetterBench weighted decode, 2 to 8 concurrent requests, and
 prompt reading from 2K to 64K** ([head-to-head](#head-to-head-on-one-r9700)). We clearly
@@ -63,13 +64,15 @@ have work to do on our time to first token.
 | KV cache, one card | 766,365 tokens, up to 499,712 per request | `--exact-prefill`: 902,876 |
 | KV cache with `--vision` | 683,429 | with `--exact-prefill`: 782,988 |
 | KV cache with `--prefix-cache` | 844,531 (prompts take the exact path) | |
-| `--kv-host auto` (1M context) | 1,046,528 tokens per request, exact prompt path; first token after 1,045,000 tokens 145.4 s†, decode 269.7 tok/s†; 4.0 GiB of pinned host pool | `--fast-prefill` with `--kv-host` is refused at start in this release |
+| `--kv-host auto` (3-bit KV cache, 1M context)‡ | 1,046,528 tokens per request, exact prompt path; KV cache 2,192,889 tokens; first token after 1,045,000 tokens 142.1 s, decode 236.7 tok/s; no host RAM pool | refused with `--fast-prefill`, `--extend-cache` and `--kv bf16` |
+| `--kv-host fp8` (1M context, the r2.4 `--kv-host auto`) | 1,046,528 tokens per request, exact prompt path; first token after 1,045,000 tokens 145.4 s†, decode 269.7 tok/s†; 4.0 GiB of pinned host pool | `--fast-prefill` with `--kv-host` is refused at start in this release |
 | Accuracy: KL to the 16-bit model, wikitext-2, 8 x 2,048 tokens | 0.0986 | |
-| Accuracy: kl-v2, 118 chat and agent conversations | 0.0631 | `--exact-prefill`: 0.0595 |
+| Accuracy: kl-v2, 118 chat and agent conversations | 0.0631 | `--exact-prefill`: 0.0595; `--kv-host auto`: 0.0677‡ |
 | Answers: GSM8K 1,319 / HumanEval 164, thinking on | 94.1 % / 97.6 % | `--exact-prefill`: 93.7 % / 97.0 % |
 | Answers: 50 GSM8K problems behind about 23,500 tokens, greedy | 96 % | `--exact-prefill`: 92 % |
 
 † Measured on the release candidate.
+‡ Measured on r2.5 ([Accuracy with `--kv-host auto`](#accuracy-with---kv-host-auto), [1M context](#1m-context---kv-host)).
 
 Fast prefill reads prompts in 8,192-token chunks with 8-bit activations, so the output differs slightly from the exact
 path ([why it is the default](#fast-prefill-is-the-default-since-r24)). `--prefix-cache`, `--kv-host` and `--extend-cache`
@@ -94,8 +97,8 @@ start with `--exact-prefill`; prompt reading is then slower:
 
 † Measured on the release candidate.
 
-For 1M context you need no extra flag: `--kv-host auto` always takes the exact prompt path on its own (the server
-refuses `--fast-prefill` together with `--kv-host`).
+For 1M context add `--kv-host auto` (3-bit KV cache on the card) or `--kv-host fp8` (older KV blocks in host RAM).
+Both take the exact prompt path on their own (the server refuses `--fast-prefill` together with `--kv-host`).
 
 | 4-bit | Default | Other flag |
 |---|---|---|
@@ -108,13 +111,15 @@ refuses `--fast-prefill` together with `--kv-host`).
 | KV cache, one card | 543,371 tokens, up to 262,144 per request | `--exact-prefill`: 677,888 |
 | KV cache with `--vision` | not measured | with `--exact-prefill`: 562,176 |
 | KV cache with `--prefix-cache` | 602,085 (exact prompt path) | |
-| `--kv-host auto` (1M context) | 1,046,528 tokens per request, exact prompt path | `--fast-prefill` with `--kv-host` is refused at start in this release |
+| `--kv-host auto` (3-bit KV cache, 1M context)‡ | 1,046,528 tokens per request, exact prompt path; KV cache 1,494,586 tokens; first token after 1,045,000 tokens 142.2 s, decode 241.1 tok/s; no host RAM pool | refused with `--fast-prefill`, `--extend-cache` and `--kv bf16` |
+| `--kv-host fp8` (1M context, the r2.4 `--kv-host auto`) | 1,046,528 tokens per request, exact prompt path | `--fast-prefill` with `--kv-host` is refused at start in this release |
 | Accuracy: KL to the 16-bit model, wikitext-2, 8 x 2,048 tokens | 0.0570 | |
-| Accuracy: kl-v2, 118 chat and agent conversations | 0.0403 | `--exact-prefill`: 0.0347 |
+| Accuracy: kl-v2, 118 chat and agent conversations | 0.0403 | `--exact-prefill`: 0.0347; `--kv-host auto`: 0.0455‡ |
 | Answers: GSM8K 1,319 / HumanEval 164, thinking on | 94.1 % / 95.7 % | `--exact-prefill`: 93.6 % / 96.3 % |
 | Answers: 50 GSM8K problems behind about 23,500 tokens, greedy | 94 % | `--exact-prefill`: 92 % |
 
 † Measured on the release candidate.
+‡ Measured on r2.5 ([Accuracy with `--kv-host auto`](#accuracy-with---kv-host-auto), [1M context](#1m-context---kv-host)).
 
 Fast prefill is the 4-bit default as well, but on this set it did not pass our answer test: HumanEval missed the pass
 mark by one problem, and 45 of 50 long answers were the same as on the exact path where we required 48. If you want the
@@ -132,7 +137,7 @@ exact path,, as on 3-bit.
   do not count in the weighted score. BetterBench 26.12.1.1 uses the same corpus and method as 0.6.1; only its report changed.
 - Public code prompt: a Go rate-limiter task, temperature 0, up to 8,192 tokens, median of 5.
 - KV cache: the number vLLM prints at start, with the image's built-in compile cache.
-- 1M context: one request of 1,045,000 tokens, 256 tokens out.
+- 1M context: one request of 1,045,000 tokens, 256 tokens out (rows marked ‡: 512 tokens out).
 - wikitext-2: KL over the 128 most likely tokens plus the rest, against the 16-bit model, run on an MI355X with the
   same 8-bit and 4-bit or 3-bit arithmetic as the R9700 path.
 - kl-v2: 169,310 scored positions, the 64 most likely tokens per position against a 16-bit reference.
@@ -151,6 +156,8 @@ highest.
 | `--prefix-cache` | not measured | 844,531 / 602,085 | 32 GB (about 25 GiB in use)¹ | prompts take the exact path; a reply after a cache hit is the same as for the prompt sent new | repeated prefixes: agent loops, long chats |
 | `--prefix-cache --fast-prefill` | 12,470-12,616 / 12,244-12,426 (r2.2) | not measured | 32 GB (about 25 GiB in use)¹ | lossy, as fast prefill (KL not measured) | prompts that come back; faster than `--prefix-cache` alone² |
 | `--vision` | not measured | 683,429 / not measured | 32 GB (about 27 GiB in use)¹ | adds image input, up to 8 images per request | images in the prompt |
+| `--kv-host auto` | 11,045-11,142 / 10,916-10,995‡ (the exact prompt path) | 2,192,889 / 1,494,586 at 1,046,528 per request‡ | no host RAM pool; use not measured | lossy: a 3-bit KV cache for the attention layers, kl-v2 KL to the 16-bit model 0.0677 / 0.0455‡ | 1M context on the card, or many long requests at once |
+| `--kv-host fp8` | not measured | not measured on r2.5 | 48 GB for 1,046,528 tokens (32 GB with `--low-ram`) | the exact path | 1M context with the exact output |
 | `--low-ram` | not measured | not measured | 16 GB (about 5 GiB in use)³ | the same tokens as without it; decode 5 to 8 % slower⁴ | 16 to 24 GB of host RAM |
 
 † Measured on the release candidate.
@@ -163,6 +170,8 @@ paths stay on.
 ³ The server's own memory; the Linux page cache fills the rest of a 16 GB container with table rows. In a container
 limited to 16 GB a start with `--low-ram` was ready in 174 to 176 s. The first start with the flag writes the
 19.7 GiB table to the cache folder once, so it needs about 30 GiB of free disk; later starts reuse it.
+
+‡ Measured on r2.5.
 
 ⁴ Measured before this release on the 3-bit set (the r2.1 image with this flag added): the same tokens and
 log-probabilities as without the flag, decode 5 to 8 % slower at 1 and 8 requests. Not measured on this image.
@@ -186,7 +195,7 @@ Every command starts with `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh`.
 
 Add `--dry-run` to any command to print the docker command without starting anything. To see the settings and
 the vLLM command the image would run, pass the options to the image itself:
-`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4 --dry-run --weights 4bit`
+`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5 --dry-run --weights 4bit`
 (it needs no GPU).
 
 ## Requirements
@@ -419,15 +428,27 @@ Server command: `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --fast-prefill` (add
 
 The same run's prefill cells are in [Long prompts](#long-prompts).
 
+### What changed since r2.4
+
+- `--kv-host auto` now keeps a 3-bit KV cache for the attention layers on the card, with no host RAM pool. With the
+  3-bit weights the card holds 2,192,889 KV tokens at 1,046,528 per request, with the 4-bit weights 1,494,586.
+  In the same test a start without flags held 855,188 tokens (3-bit, 499,712 per request) and 557,432
+  (4-bit, 262,144 per request). The cache is lossy ([Accuracy with `--kv-host auto`](#accuracy-with---kv-host-auto)) and takes the
+  exact prompt path ([1M context](#1m-context---kv-host)).
+- `--kv-host fp8` and `--kv-host <GiB>` are the r2.4 path: 8-bit KV pages, less KV cache on the card, the oldest
+  blocks in pinned host RAM, and slightly higher accuracy. `--kv-host fp8` is what r2.4 called `--kv-host auto`.
+- Every `--kv-host` start defaults to `--max-model-len 1046528`; a `--max-model-len` you give still wins.
+- A start without `--kv-host` runs the same settings and vLLM command as r2.4.
+
 ### What changed since r2.3
 
 - Fast prefill is the default on every weight set, and the new flag `--exact-prefill` turns it off
   ([Fast prefill is the default since r2.4](#fast-prefill-is-the-default-since-r24)). The default KV cache is
   smaller as a result: 766,365 tokens instead of 902,876 on the 3-bit set, 543,371 instead of 677,888 on the 4-bit
   set.
-- New opt-in flag `--kv-host auto|<GiB>` for both weight sets: one request can use up to 1,046,528 tokens, and the KV
-  cache of the oldest blocks moves to pinned host RAM while the newest stay on the card
-  ([1M context](#1m-context-with-host-ram---kv-host)). It takes the exact prompt path on its own (the server refuses
+- New opt-in flag `--kv-host auto|<GiB>` for both weight sets (since r2.5 `--kv-host fp8|<GiB>`): one request can
+  use up to 1,046,528 tokens, and the KV cache of the oldest blocks moves to pinned host RAM while the newest stay on
+  the card ([1M context](#1m-context---kv-host)). It takes the exact prompt path on its own (the server refuses
   `--fast-prefill` with it) and works with `--vision` and `--low-ram`. With it, the 3-bit set runs 7 drafts per step without the drafter's copy window, the layout of r2.3; the launcher sets this by itself.
 - Faster prompt reading in fast mode: the hyper-connection up-projection keeps its result in 32-bit floats
   before it rounds to 8 bits, and the hyper-connection combine reads and writes memory without filling the cache
@@ -530,6 +551,9 @@ the flags:
 | `--vision` | 683,429 (782,988 with `--exact-prefill`) | not measured (562,176 with `--exact-prefill`) |
 | Context per request, in every row above | up to 499,712 tokens | 262,144 tokens |
 
+With `--kv-host auto` the attention layers keep a 3-bit KV cache instead: 2,192,889 tokens on the 3-bit set and
+1,494,586 on the 4-bit set, with up to 1,046,528 tokens per request ([1M context](#1m-context---kv-host)).
+
 Fast prefill needs more working memory, so the default KV cache is smaller than with `--exact-prefill`. A 250 MiB
 4-bit copy of the output head also takes room in the cache; it speeds up decode.
 
@@ -552,20 +576,100 @@ On the 3-bit set we scored the last 256K tokens of a 493,712-token prompt: their
 mean negative log-likelihood per token is within 0.005 of the same tokens scored as a prompt of their own (measured
 in 64K-token buckets).
 
-## 1M context with host RAM (`--kv-host`)
+## 1M context (`--kv-host`)
 
-`--kv-host auto` lets one request use up to 1,046,528 tokens, on either weight set. The card keeps the newest KV blocks;
-when it runs out, the oldest blocks of a request move to a pool of pinned host RAM, and the attention reads them from
-there over PCIe. `auto` sizes the pool from the host's free RAM; `--kv-host <GiB>` sets it. With `--kv-host`, the 3-bit set runs 7 drafts per step without the drafter's copy window, the layout of r2.3; the launcher sets this by itself.
+With `--kv-host`, one request can use up to 1,046,528 tokens on either weight set, and that is also the default
+`--max-model-len` (a `--max-model-len` you give still wins). The flag takes one of two ways to hold the KV cache:
+
+- `--kv-host auto` keeps a 3-bit KV cache for the attention layers on the card, with no host RAM pool. At the 1M
+  length the card holds 2,192,889 KV tokens on the 3-bit set (2.10 requests at the full length) and 1,494,586 on
+  the 4-bit set (1.43 requests). The cache is lossy: see [Accuracy with `--kv-host auto`](#accuracy-with---kv-host-auto).
+  The server refuses it together with `--fast-prefill`, `--extend-cache`, `--prefix-cache` or `--kv bf16`. It
+  starts with `--vision`, but we have not measured the two together yet.
+- `--kv-host fp8` and `--kv-host <GiB>` are the r2.4 path (r2.4 called it `--kv-host auto`). The KV cache stays in
+  8-bit pages and the card keeps the newest blocks; when it runs out, the oldest blocks of a request move to a pool of
+  pinned host RAM, and the attention reads them from there over PCIe. `fp8` sizes the pool from the host's free RAM;
+  `<GiB>` sets it. With it, the 3-bit set runs 7 drafts per step without the drafter's copy window, the layout of
+  r2.3; the launcher sets this by itself.
 
 ```bash
-bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --kv-host auto --max-model-len 1046528
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --kv-host auto
 ```
 
-The flag changes no numbers: with blocks moved to host RAM, the replies had the same tokens and log-probabilities as
-the same server without the pool (our release check, on both weight sets).
+The 1M row on r2.5: one request of 1,045,000 prompt tokens, temperature 0, 512 tokens out,
+drafter on.
 
-Host RAM for a 1,046,528-token request (3-bit; the container's memory limit, measured on the r2.3 image with the
+| 1,045,000-token prompt, `--kv-host auto` | 3-bit | 4-bit |
+|---|---|---|
+| First token | 142.1 s | 142.2 s |
+| Decode, 1 request | 236.7 tok/s | 241.1 tok/s |
+| KV cache on the card (`GPU KV cache size`) | 2,192,889 tokens | 1,494,586 tokens |
+
+r2.4 with the host RAM pool (now `--kv-host fp8`), 3-bit, 256 tokens out: first token 145.4 s, decode 269.7 tok/s
+(r2.4 release candidate).
+
+### BetterBench: no flags against `--kv-host auto`
+
+BetterBench 26.12.1.1 on r2.5, the method of the [head-to-head](#head-to-head-on-one-r9700),
+both servers in one test, `--kv-host auto` at its default length of 1,046,528 tokens per request. Both weight sets ran
+at the same time, one on each card of the test machine. `--kv-host auto` reads prompts on the exact path, so prompt
+reading and the first token are slower than with fast prefill, the no-flag default.
+
+| 3-bit, BetterBench | No flags | `--kv-host auto` | `--kv-host auto` / no flags |
+|---|---|---|---|
+| Weighted decode, 1 request (tok/s) | 374 | 367 | 0.98x |
+| Decode, code (tok/s) | 403 | 392 | 0.97x |
+| Decode, reasoning (tok/s) | 257 | 253 | 0.98x |
+| Decode, prose (tok/s) | 184 | 185 | 1.01x |
+| Decode, json (tok/s) | 644 | 637 | 0.99x |
+| Decode, file_edit (tok/s) | 430 | 405 | 0.94x |
+| Decode, summarization (tok/s) | 348 | 345 | 0.99x |
+| Decode, chat (tok/s) | 336 | 342 | 1.02x |
+| Decode, math (tok/s) | 495 | 501 | 1.01x |
+| Total, 1 request at once (tok/s) | 306 | 302 | 0.99x |
+| Total, 2 requests at once (tok/s) | 428 | 426 | 1.00x |
+| Total, 4 requests at once (tok/s) | 582 | 571 | 0.98x |
+| Total, 8 requests at once (tok/s) | 827 | 808 | 0.98x |
+| Prompt reading, 2K depth (tok/s) | 12,190 | 10,359 | 0.85x |
+| Prompt reading, 8K depth (tok/s) | 14,064 | 11,045 | 0.79x |
+| Prompt reading, 16K depth (tok/s) | 14,146 | 11,141 | 0.79x |
+| Prompt reading, 32K depth (tok/s) | 14,241 | 11,142 | 0.78x |
+| Prompt reading, 64K depth (tok/s) | 13,950 | 10,975 | 0.79x |
+| First token, 512-token depth (ms) | 64.1 | 72.8 | 1.14x the time |
+| KV cache at start (tokens per request) | 855,188 (499,712) | 2,192,889 (1,046,528) | |
+
+| 4-bit, BetterBench | No flags | `--kv-host auto` | `--kv-host auto` / no flags |
+|---|---|---|---|
+| Weighted decode, 1 request (tok/s) | 359 | 356 | 0.99x |
+| Decode, code (tok/s) | 395 | 380 | 0.96x |
+| Decode, reasoning (tok/s) | 267 | 273 | 1.02x |
+| Decode, prose (tok/s) | 180 | 178 | 0.99x |
+| Decode, json (tok/s) | 609 | 606 | 1.00x |
+| Decode, file_edit (tok/s) | 362 | 374 | 1.03x |
+| Decode, summarization (tok/s) | 326 | 326 | 1.00x |
+| Decode, chat (tok/s) | 301 | 325 | 1.08x |
+| Decode, math (tok/s) | 464 | 457 | 0.98x |
+| Total, 1 request at once (tok/s) | 287 | 292 | 1.02x |
+| Total, 2 requests at once (tok/s) | 398 | 399 | 1.00x |
+| Total, 4 requests at once (tok/s) | 540 | 523 | 0.97x |
+| Total, 8 requests at once (tok/s) | 784 | 752 | 0.96x |
+| Prompt reading, 2K depth (tok/s) | 12,244 | 10,434 | 0.85x |
+| Prompt reading, 8K depth (tok/s) | 14,068 | 10,916 | 0.78x |
+| Prompt reading, 16K depth (tok/s) | 14,057 | 10,991 | 0.78x |
+| Prompt reading, 32K depth (tok/s) | 14,170 | 10,995 | 0.78x |
+| Prompt reading, 64K depth (tok/s) | 13,871 | 10,866 | 0.78x |
+| First token, 512-token depth (ms) | 65.0 | 73.8 | 1.14x the time |
+| KV cache at start (tokens per request) | 557,432 (262,144) | 1,494,586 (1,046,528) | |
+
+Weighted decode is the BetterBench combined score for one request
+([How we measured these tables](#how-we-measured-these-tables)).
+
+### Host RAM with `--kv-host fp8`
+
+`--kv-host fp8` changes no numbers: with blocks moved to host RAM, the replies had the same tokens and
+log-probabilities as the same server without the pool (our r2.4 release check, on both weight sets).
+
+Host RAM for a 1,046,528-token request with `--kv-host fp8` (3-bit; the container's memory limit, measured on the r2.3 image with the
 same pool code; your OS needs a few GiB on top):
 
 | Host RAM | Without `--low-ram` | With `--low-ram` |
@@ -576,7 +680,7 @@ same pool code; your OS needs a few GiB on top):
 With 16 GiB and `--low-ram` the start refused 1,046,528 and named 926,256 tokens as the largest that fits. The server
 checks the RAM at start and says the largest context that fits when it is short.
 
-Limits:
+Limits of `--kv-host fp8` and `--kv-host <GiB>`:
 
 - Not with `--prefix-cache` (the cache cannot yet hold blocks that live in host RAM) and not with `--kv bf16`; the
   launcher refuses both and says what to do instead.
@@ -769,8 +873,8 @@ The 4-bit set did not pass the same test, and fast prefill is still its default:
 Fast mode needs more working memory, so the default KV cache is smaller: 766,365 tokens instead of 902,876 with
 `--exact-prefill` on the 3-bit set, and 543,371 instead of 677,888 on the 4-bit set. For the largest KV cache, start with
 `--exact-prefill`; prompt reading is then slower (5,905 tokens: 10,895 tok/s instead of 14,007 on the 3-bit set, and
-10,850 instead of 14,087 on the 4-bit set; the exact numbers measured on the release candidate). For 1M context you need no extra flag: `--kv-host auto`
-always takes the exact prompt path on its own (the server refuses `--fast-prefill` together with `--kv-host`).
+10,850 instead of 14,087 on the 4-bit set; the exact numbers measured on the release candidate). For 1M context add `--kv-host auto` or
+`--kv-host fp8`; both take the exact prompt path on their own (the server refuses `--fast-prefill` together with `--kv-host`).
 
 ## Fast prefill (lossy, the default since r2.4)
 
@@ -849,6 +953,35 @@ chat. Leave it off for evaluations and when you compare output with earlier runs
 shows `Paiton Qwen4-35B-A3B: --fast-prefill is on: 8-bit activations in the prompt matrix products, lossy (output
 differs slightly from the default)`. Without it the output is the default output.
 
+### Accuracy with `--kv-host auto`
+
+The 3-bit KV cache stores the keys and values of the attention layers in 3 bits, so the output differs from the
+8-bit KV pages. kl-v2 on r2.5, all three servers in one test per weight set (118 chat and agent
+conversations, 169,310 scored positions, the 64 most likely tokens per position against a 16-bit reference, 95 %
+bootstrap intervals over conversations):
+
+| kl-v2, one test | 3-bit KL to 16-bit | 3-bit same top token | 4-bit KL to 16-bit | 4-bit same top token |
+|---|---|---|---|---|
+| `--exact-prefill` | 0.0595 | 90.64 % | 0.0347 | 92.92 % |
+| No flags (fast prefill) | 0.0631 | 90.32 % | 0.0403 | 92.37 % |
+| `--kv-host auto` | 0.0677 | 89.96 % | 0.0455 | 91.78 % |
+| `--kv-host auto` against `--exact-prefill`, paired | +0.0083 [+0.0073, +0.0091]; -0.69 points [-0.80, -0.56] | | +0.0108 [+0.0099, +0.0118]; -1.14 points [-1.28, -0.98] | |
+| `--kv-host auto` against no flags, paired | +0.0046 [+0.0039, +0.0054]; -0.37 points | | +0.0053 [+0.0044, +0.0061]; -0.59 points | |
+
+On top of the exact path, the 3-bit KV cache adds about twice the KL that fast prefill adds: +0.0083 against +0.0036
+on the 3-bit set, +0.0108 against +0.0056 on the 4-bit set.
+
+Long prompts, `--kv-host auto` against `--exact-prefill`, scored on the last 2,048 positions of a long prompt:
+
+| Long prompt, last 2,048 positions | 3-bit | 4-bit |
+|---|---|---|
+| After 32K tokens: same top token / mean negative log-likelihood per token | 96.88 % / +0.0049 | 96.73 % / +0.0016 |
+| After 128K tokens: same top token / mean negative log-likelihood per token | 97.51 % / +0.0108 | 97.17 % / +0.0125 |
+
+For the closest output at 1M tokens, use `--kv-host fp8`, which keeps the 8-bit pages and the exact path. With the flag
+on, the server log shows `Paiton Qwen4-35B-A3B: --kv-host auto (lossy): 3-bit KV cache on the card, no host pool,
+PAITON_FN_QSA_KV_OVERRIDE=kv3c`.
+
 ## Low-refusal weights
 
 Two more weight sets run in the same image: `--weights 3bit-lowrefusal` and `--weights 4bit-lowrefusal`. They are the
@@ -885,7 +1018,7 @@ Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-
 |---|---|---|
 | `--weights 3bit\|4bit` | `3bit` | weight set |
 | `--kv bf16` | off (fp8) | 16-bit KV pages instead of the default 8-bit ones; about half the context (default limit 262,144 on 3-bit, 131,072 on 4-bit) |
-| `--max-model-len N` | 499712 (3-bit), 262144 (4-bit) | context per request (4,096 up to the default; up to 1046528 with `--kv-host`) |
+| `--max-model-len N` | 499712 (3-bit), 262144 (4-bit); 1046528 with `--kv-host` | context per request (4,096 up to the default) |
 | `--max-num-seqs N` | 8 | requests served at once (1 to 8) |
 | `--thinking off\|on` | `off` | default for requests that do not set `enable_thinking` |
 | `--api-key KEY` | none | require this key |
@@ -901,7 +1034,7 @@ Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-
 | `--exact-prefill` | off | 2,048-token prompt chunks and 16-bit activations: the exact output, a larger KV cache, slower prompt reading ([Fast prefill](#fast-prefill-is-the-default-since-r24)) |
 | `--fast-prefill` | on, except with `--prefix-cache`, `--kv-host` or `--extend-cache` | 8,192-token prompt chunks and 8-bit activations in the prompt pass: 13K+ tok/s prompt processing, output differs slightly, a smaller KV cache ([Fast prefill](#fast-prefill-lossy-the-default-since-r24)) |
 | `--prefix-cache` | off | reuse the cached part of a prompt that starts like a recent one; prompts take the exact path unless you add `--fast-prefill` ([Prefix caching](#prefix-caching)) |
-| `--kv-host auto\|GiB` | off | keep older KV blocks in pinned host RAM and allow `--max-model-len` up to 1046528 ([1M context](#1m-context-with-host-ram---kv-host)); not with `--prefix-cache` or `--kv bf16` |
+| `--kv-host auto\|fp8\|GiB` | off | `auto`: a 3-bit KV cache for the attention layers on the card, lossy; not with `--fast-prefill`, `--extend-cache`, `--prefix-cache` or `--kv bf16`. `fp8` or a size in GiB: older KV blocks in pinned host RAM (the r2.4 path); not with `--prefix-cache` or `--kv bf16`. Each sets `--max-model-len` to 1046528 unless you give one ([1M context](#1m-context---kv-host)) |
 | `--vision-max-pixels N` | 8294400 | largest image after resizing (65,536 up to 3840x2160); needs `--vision` |
 | `--dry-run` | | script: print the docker command, start nothing; image: print settings and the vLLM command |
 
@@ -912,14 +1045,14 @@ Without the script, the same server starts with (replace the render node with yo
 ```bash
 docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   --group-add $(stat -c %g /dev/kfd) --group-add $(stat -c %g /dev/dri/renderD128) --ipc host -p 127.0.0.1:8000:8000 -v ~/paiton-models/qwen4-35b:/models/cache \
-  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4 --weights 3bit
+  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5 --weights 3bit
 ```
 
 ## Known issues
 
-- The first `--kv-host` start at the default context length compiles 2 graphs (about 13 s); later starts reuse them.
-  The documented 1M command (`--kv-host auto --max-model-len 1046528`) is already compiled in the image and compiles
-  nothing.
+- The image ships the compiled graphs of
+  `--kv-host auto` and `--kv-host fp8` at their default length, so their first start compiles no graph. Another
+  `--max-model-len` with `--kv-host` compiles 2 graphs (about 13 s) the first time; later starts reuse them.
 - Under heavy host memory pressure from other programs, output can pause for seconds: the driver evicts the GPU
   queues. We measured pauses of up to 79 s under a synthetic load on the test machine. A fix is planned for the next
   release.
@@ -962,13 +1095,14 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 - Faster prompt reading with `--exact-prefill`, faster decode, and a shorter time to the first token.
 - Prefix-cache hits for prompts shorter than 8,192 tokens on their second send.
 - `--kv-host` together with `--prefix-cache`; the KV pool on disk.
+- `--kv-host auto` together with `--fast-prefill`.
 - More context per user.
 - Session hibernation: park a conversation and resume it later from RAM or NVMe.
 
 ## Files
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4` @ `sha256:691e3974f1b1cb2952cd3e0027ccb7c999a5dc2ad03466efd2e1b37d4c14d0d6`.
-  The r2.3 image (`...-20261211-r2.3` @ `sha256:b2546799380b254547b0abdec47e877b67c4e8202d0c598f79b6cd1d36a7c95f`), the r2.2 image (`...-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`), the r2.1 image (`...-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`) and the r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stay available.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5` @ `sha256:08fd90bb6c78761f464cf74ea4bb2f5bbcbfe620c629aa2af44324a4696dcab8`.
+  The r2.4 image (`...-20261214-r2.4` @ `sha256:691e3974f1b1cb2952cd3e0027ccb7c999a5dc2ad03466efd2e1b37d4c14d0d6`), the r2.3 image (`...-20261211-r2.3` @ `sha256:b2546799380b254547b0abdec47e877b67c4e8202d0c598f79b6cd1d36a7c95f`), the r2.2 image (`...-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`), the r2.1 image (`...-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`) and the r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stay available.
 - 3-bit weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4),
   revision 21ea0b3a79cc62a98a3959e019b34c88ca2a1880.
 - 4-bit weights: [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4),
