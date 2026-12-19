@@ -45,7 +45,7 @@ Two low-refusal weight sets run in the same image (`--weights 3bit-lowrefusal`, 
 answer requests the original model refuses, including harmful ones; you are responsible for how you use them. See
 [Low-refusal weights](models/Qwen4-35B-A3B/README.md#low-refusal-weights).
 
-| One R9700, 300 W, r2.4 | 3-bit | 4-bit |
+| One R9700, 300 W, r2.5 | 3-bit | 4-bit |
 | --- | --- | --- |
 | Decode, 1 request, weighted (BetterBench) | 369 tok/s | 355 tok/s |
 | Total, 1 / 8 requests at once | 302 / 843 tok/s | 292 / 761 tok/s |
@@ -54,8 +54,18 @@ answer requests the original model refuses, including harmful ones; you are resp
 | First token, 512-token depth | 63.2 ms | 65.3 ms |
 | Context per request | 499,712 tokens | 262,144 tokens |
 | KV cache, default / `--exact-prefill` | 766,365 / 902,876 tokens | 543,371 / 677,888 tokens |
+| With `--kv-host auto`‡: decode, 1 request, weighted | 367 tok/s | 356 tok/s |
+| With `--kv-host auto`‡: total, 1 / 8 requests at once | 302 / 808 tok/s | 292 / 752 tok/s |
+| With `--kv-host auto`‡: prompt reading, 8K / 32K depth | 11,045 / 11,142 tok/s | 10,916 / 10,995 tok/s |
+| With `--kv-host auto`‡: first token, 512-token depth | 72.8 ms | 73.8 ms |
+| With `--kv-host auto`: context per request | 1,046,528 tokens | 1,046,528 tokens |
+| With `--kv-host auto`: KV cache | 2,192,889 tokens | 1,494,586 tokens |
 
-† Measured on the release candidate.
+A start without flags runs the same settings and vLLM command as r2.4, so the rows without `--kv-host auto` are the
+r2.4 numbers. † Measured on the r2.4 release candidate. ‡ From the r2.5 test of no flags against `--kv-host auto` on the
+release candidate, where the start without flags measured 374 and 359 tok/s weighted decode: see
+[every row](models/Qwen4-35B-A3B/README.md#betterbench-no-flags-against---kv-host-auto) and the
+[BetterBench reports](docs/benchmarks/r2.5/README.md).
 
 Fast prefill reads prompts faster, but the KV cache holds fewer tokens. For the largest KV cache, start with
 `--exact-prefill`; prompt reading is then slower. For 1M context (`--kv-host auto`) you need no extra

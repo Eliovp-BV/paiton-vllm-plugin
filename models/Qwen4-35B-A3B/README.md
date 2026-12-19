@@ -614,6 +614,8 @@ BetterBench 26.12.1.1 on r2.5, the method of the [head-to-head](#head-to-head-on
 both servers in one test, `--kv-host auto` at its default length of 1,046,528 tokens per request. Both weight sets ran
 at the same time, one on each card of the test machine. `--kv-host auto` reads prompts on the exact path, so prompt
 reading and the first token are slower than with fast prefill, the no-flag default.
+The eight BetterBench reports behind these tables, two runs per start and weight set on the r2.5 release candidate,
+are in [docs/benchmarks/r2.5](../../docs/benchmarks/r2.5/README.md), each with a link that opens it in the browser.
 
 | 3-bit, BetterBench | No flags | `--kv-host auto` | `--kv-host auto` / no flags |
 |---|---|---|---|
