@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on one R9700
+# Qwen4-35B-A3B on one or two R9700s
 
 [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) on one AMD Radeon AI PRO R9700 (32 GB), served by vLLM
 0.29 on ROCm 10 with the Paiton plugin and our own HIP kernels. It is regular vLLM with a plugin, not a custom engine.
@@ -9,8 +9,11 @@ is opt-in with `--prefix-cache`: a prompt that starts like a recent one reuses t
 `--kv-host auto` the card keeps a 3-bit KV cache for the attention layers: more than 2 million KV tokens with the 3-bit
 weights, up to 1,046,528 tokens in one request, and no host RAM. `--kv-host fp8` is the r2.4 path: less KV cache on the
 card, the older blocks in host RAM, and slightly higher accuracy ([1M context](#1m-context---kv-host)).
+New in r2.6: with two R9700s in one machine, `--gpu 0,1` starts one server that uses both cards for every request
+([Two R9700s](#two-r9700s---gpu-01)). On the 3-bit weights it reads an 8K-depth prompt at 20,106 tok/s against 14,007 on
+one card, and decodes one request at 486 tok/s against 369. A start on one card is the same as in r2.5.
 
-All numbers in the 3-bit and 4-bit tables below: one R9700 (32 GB, 300 W), r2.4 image, one server at a time. Prompt sizes are measured
+All numbers in the 3-bit and 4-bit tables below: one R9700 (32 GB, 300 W), r2.4 image, one server at a time. The two-card numbers are in their own section. Prompt sizes are measured
 tokens. Weighted decode is the BetterBench combined score for one request ([How we measured these tables](#how-we-measured-these-tables)). Totals for
 several requests are output tokens per second over all requests together.
 
@@ -20,7 +23,7 @@ start-up requests (1 to 8 at once), so the first real requests run at full speed
 `Paiton Qwen4-35B-A3B: ready on port 8000`, and `docker ps` then shows the container as healthy. The server answers
 on this machine only (127.0.0.1); to serve other machines, see [Use the server](#use-the-server).
 
-[Which flags](#which-flags) · [Which command](#which-command-do-i-run) · [Requirements](#requirements) · [Use the server](#use-the-server) ·
+[Which flags](#which-flags) · [Which command](#which-command-do-i-run) · [Two R9700s](#two-r9700s---gpu-01) · [Requirements](#requirements) · [Use the server](#use-the-server) ·
 [Head-to-head](#head-to-head-on-one-r9700) · [Speed](#speed) · [Context](#context-and-kv-cache) · [Prefix caching](#prefix-caching) · [Image input](#image-input) · [Accuracy](#accuracy) ·
 [Fast prefill](#fast-prefill-lossy-the-default-since-r24) · [Options](#options) ·
 [Known issues](#known-issues) · [Upcoming](#upcoming) · [Files](#files)
@@ -158,6 +161,7 @@ highest.
 | `--vision` | not measured | 683,429 / not measured | 32 GB (about 27 GiB in use)¹ | adds image input, up to 8 images per request | images in the prompt |
 | `--kv-host auto` | 11,045-11,142 / 10,916-10,995‡ (the exact prompt path) | 2,192,889 / 1,494,586 at 1,046,528 per request‡ | no host RAM pool; use not measured | lossy: a 3-bit KV cache for the attention layers, kl-v2 KL to the 16-bit model 0.0677 / 0.0455‡ | 1M context on the card, or many long requests at once |
 | `--kv-host fp8` | not measured | not measured on r2.5 | 48 GB for 1,046,528 tokens (32 GB with `--low-ram`) | the exact path | 1M context with the exact output |
+| `--gpu 0,1` (two cards)⁵ | 19,996-20,191 / 19,435 (4-bit: 5,905 tokens only) | 2,734,970 / 2,364,186 | about 30 GiB in use (larger host; no test with a memory limit) | lossy: the two-card prompt path (kl-v2 KL to the 16-bit model 0.0676 / 0.0435) | two R9700s in one machine: faster prompt reading and decode, a larger KV cache |
 | `--low-ram` | not measured | not measured | 16 GB (about 5 GiB in use)³ | the same tokens as without it; decode 5 to 8 % slower⁴ | 16 to 24 GB of host RAM |
 
 † Measured on the release candidate.
@@ -176,6 +180,8 @@ limited to 16 GB a start with `--low-ram` was ready in 174 to 176 s. The first s
 ⁴ Measured before this release on the 3-bit set (the r2.1 image with this flag added): the same tokens and
 log-probabilities as without the flag, decode 5 to 8 % slower at 1 and 8 requests. Not measured on this image.
 
+⁵ Measured on r2.6 with both cards at 300 W.
+
 
 ## Which command do I run?
 
@@ -191,16 +197,18 @@ Every command starts with `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh`.
 | The exact output, or the largest KV cache | `--exact-prefill` | prompts read slower (10,895 instead of 14,007 tok/s at 5,905 tokens on the 3-bit set); KV cache 902,876 tokens instead of 766,365 (3-bit), 677,888 instead of 543,371 (4-bit) ([Fast prefill](#fast-prefill-is-the-default-since-r24)) |
 | Images in the prompt | `--vision` | image input, up to 8 images per request ([Image input](#image-input)) |
 | The second R9700 in the machine | `--gpu 1` | the same server on the next card (cards are counted by PCI address) |
+| Both R9700s as one faster server | `--gpu 0,1` | one server on two cards: prompt reading 20,106 tok/s at 5,905 tokens instead of 14,007, KV cache 2,734,970 tokens on the 3-bit set ([Two R9700s](#two-r9700s---gpu-01)) |
 | Requests from other machines | `--listen 0.0.0.0 --api-key KEY` | the API on every network interface of the host, with a key ([Use the server](#use-the-server)) |
 
 Add `--dry-run` to any command to print the docker command without starting anything. To see the settings and
 the vLLM command the image would run, pass the options to the image itself:
-`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5 --dry-run --weights 4bit`
+`docker run --rm ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6 --dry-run --weights 4bit`
 (it needs no GPU).
 
 ## Requirements
 
-- One AMD Radeon AI PRO R9700 (32 GB). We measured at the card's 300 W limit on a PCIe 4.0 x16 slot.
+- One AMD Radeon AI PRO R9700 (32 GB), or two for `--gpu 0,1`. We measured at the card's 300 W limit on a PCIe 4.0
+  x16 slot; the two-card numbers with both cards at 300 W, each in an x16 slot.
 - Linux with Docker and the amdgpu driver (tested with Linux 6.17 and amdgpu 7.1.3).
 - Host RAM: 32 GB. While it runs, the server keeps about 25 GiB in host RAM: 21 GiB of pinned tables (the n-gram
   table and the token embedding) and about 3.5 GiB for its processes; `--vision` adds about 1.5 GiB. Both weight sets
@@ -209,7 +217,9 @@ the vLLM command the image would run, pass the options to the image itself:
   have not run a 32 GB machine, so check that about 25 GiB is free (27 GiB with `--vision`) before you start.
   With `--low-ram` the n-gram table stays in a file in the cache folder and the server needs about 5 GiB of host RAM
   (tested on both weight sets in a container limited to 16 GB); the first start writes the 19.7 GiB table there, and decode is 5 to 8 % slower.
-- Disk: about 41 GB (3-bit) or 45 GB (4-bit) for weights, about 42 GB for the image, and about 0.3 GB per weight set
+  With `--gpu 0,1` the server keeps about 30 GiB (measured on a larger host; two cards on a 32 GB machine are not
+  tested).
+- Disk: about 41 GB (3-bit) or 45 GB (4-bit) for weights, about 43 GB for the image, and about 0.3 GB per weight set
   for compile caches in the cache folder.
 
 ## Use the server
@@ -242,6 +252,93 @@ more than 1,024 conversations on `/v1/chat/completions/batch`, and a request tha
 `media_io_kwargs`. The scale-out routes (`/inference/v1/generate` and the render and derender routes) are off.
 
 Images work after a start with `--vision` ([Image input](#image-input)). Video input is not part of this release.
+
+## Two R9700s (`--gpu 0,1`)
+
+```bash
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --gpu 0,1                  # 3-bit on the first two R9700s
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --gpu 0,1 --weights 4bit   # 4-bit
+```
+
+This is one server and one model: each layer's work is split over the two cards (vLLM's tensor parallel mode with
+our own kernels for the exchange between the cards). Because it is one server, a single request gets faster
+too. The API, the model name and the port are the same as on one card.
+
+The cards are counted by PCI address, as for `--gpu N`. Both must be R9700s. We measured with both cards at their
+300 W limit, each in an x16 slot.
+
+BetterBench 26.12.1.1, drafter on. The two-card column is r2.6. The one-card column is the r2.5 measurement: a
+one-card start of r2.6 loads the same libraries and settings.
+
+| 3-bit, BetterBench | One card | Two cards | Two cards / one card |
+|---|---|---|---|
+| Weighted decode, 1 request (tok/s) | 369 | 486 | 1.32 |
+| Decode, code (tok/s) | 396 | 535 | 1.35 |
+| Decode, reasoning (tok/s) | 263 | 356 | 1.35 |
+| Decode, prose (tok/s) | 185 | 233 | 1.26 |
+| Decode, json (tok/s) | 645 | 817 | 1.27 |
+| Decode, file_edit (tok/s) | 417 | 543 | 1.30 |
+| Decode, summarization (tok/s) | 320 | 422 | 1.32 |
+| Decode, chat (tok/s) | 338 | 458 | 1.36 |
+| Decode, math (tok/s) | 500 | 643 | 1.29 |
+| Total, 1 request at once (tok/s) | 302 | 395 | 1.31 |
+| Total, 2 requests at once (tok/s) | 428 | 580 | 1.36 |
+| Total, 4 requests at once (tok/s) | 581 | 775 | 1.33 |
+| Total, 8 requests at once (tok/s) | 843 | 1,124 | 1.33 |
+| Prompt reading, 2K depth (tok/s) | 12,162 | 16,464 | 1.35 |
+| Prompt reading, 8K depth (tok/s) | 14,007 | 20,106 | 1.44 |
+| Prompt reading, 16K depth (tok/s) | 14,084 | 19,996 | 1.42 |
+| Prompt reading, 32K depth (tok/s) | 14,273 | 20,191 | 1.41 |
+| Prompt reading, 64K depth (tok/s) | 13,996 | 19,695 | 1.41 |
+| First token, 512-token depth (ms, lower is better) | 63.2 | 51.5 | 0.81 |
+| KV cache at start (tokens; per request) | 766,365 (499,712) | 2,734,970 (499,712) | 3.57 |
+
+| 4-bit, BetterBench | One card | Two cards | Two cards / one card |
+|---|---|---|---|
+| Weighted decode, 1 request (tok/s) | 355 | 466 | 1.31 |
+| Decode, code (tok/s) | 393 | 522 | 1.33 |
+| Decode, reasoning (tok/s) | 250 | 344 | 1.38 |
+| Decode, prose (tok/s) | 177 | 230 | 1.30 |
+| Decode, json (tok/s) | 606 | 779 | 1.29 |
+| Decode, file_edit (tok/s) | 373 | 488 | 1.31 |
+| Decode, summarization (tok/s) | 327 | 404 | 1.24 |
+| Decode, chat (tok/s) | 326 | 446 | 1.37 |
+| Decode, math (tok/s) | 461 | 618 | 1.34 |
+| Total, 1 request at once (tok/s) | 292 | 380 | 1.30 |
+| Total, 8 requests at once (tok/s) | 761 | 1,038 | 1.36 |
+| Prompt reading, 8K depth (tok/s) | 14,087 | 19,435 | 1.38 |
+| First token, 512-token depth (ms, lower is better) | 65.3 | 54.3 | 0.83 |
+| KV cache at start (tokens; per request) | 543,371 (262,144) | 2,364,186 (262,144) | 4.35 |
+
+The 4-bit test on two cards ran the short set of rows: 2 and 4 requests at once and the 2K, 16K, 32K and 64K depths
+were not measured on 4-bit.
+
+The KV cache at start is 2,734,970 tokens on the 3-bit weights and 2,364,186 on the 4-bit weights (one card
+without flags: 766,365 and 543,371). One request can use 499,712 tokens (3-bit) or 262,144 (4-bit), as on one card.
+
+### What it costs
+
+Two cards read prompts on a lossy path of their own: 8-bit activations in the prompt pass, as fast prefill does on
+one card, and 8-bit values on the wire between the cards. On our 118 conversations (kl-v2), against one card
+without flags, two cards add 0.0044 KL and lose 0.41 points of top-token agreement on the 3-bit weights, and add
+0.0032 and lose 0.43 on the 4-bit weights. The 4-bit set leaves one of the 3-bit set's lossy steps off, because with it
+the 4-bit result was outside the bound we set before the test.
+
+| KL to the 16-bit model / same top token | 3-bit weights | 4-bit weights |
+|---|---|---|
+| One card, `--exact-prefill` | 0.0595 / 90.64 % | 0.0347 / 92.92 % |
+| One card, no flags (fast prefill) | 0.0631 / 90.32 % | 0.0403 / 92.37 % |
+| Two cards | 0.0676 / 89.91 % | 0.0435 / 91.94 % |
+
+The server takes about 165 s to start on two cards, about the same as on one. It keeps about 30 GiB in host RAM
+(one card: about 25 GiB). We measured that on a larger host and have not run two cards on a 32 GB machine.
+
+### What does not run on two cards yet
+
+`--exact-prefill`, `--prefix-cache`, `--kv-host`, `--extend-cache`, `--vision`, `--low-ram`, `--kv bf16` and the
+low-refusal weight sets. The server refuses each of them at start together with `--gpu 0,1`, because we have not
+measured them on two cards. For any of these, start one server per card with `--gpu 0` and `--gpu 1`.
+`--fast-prefill` is refused as well: two cards already read prompts on their own fast path, so leave the flag out.
 
 ## Head-to-head on one R9700
 
@@ -427,6 +524,15 @@ Server command: `bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --fast-prefill` (add
 | reasoning-v1 | the site's canonical prompt, 512-token replies, 1 request, 1 warm-up and 3 runs | 375.6 tok/s | 338.6 tok/s |
 
 The same run's prefill cells are in [Long prompts](#long-prompts).
+
+### What changed since r2.5
+
+- `--gpu 0,1` starts one server on two R9700s. On the 3-bit weights: prompt reading at the 8K depth 20,106 tok/s
+  (one card 14,007), weighted decode 486 tok/s (369), 8 requests at once 1,124 tok/s (843), first token of a
+  512-token prompt 51.5 ms (63.2), KV cache 2,734,970 tokens (766,365). The two-card prompt path is lossy
+  ([What it costs](#what-it-costs)).
+- A start on one card runs the same settings and vLLM command as r2.5, and loads the same libraries.
+- The weights are the same as in r2.4 and r2.5.
 
 ### What changed since r2.4
 
@@ -1026,7 +1132,8 @@ Weights: [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-
 | `--api-key KEY` | none | require this key |
 | `--port P` | 8000 | host port |
 | `--listen ADDR` | `127.0.0.1` | script: the host address the port is published on; `0.0.0.0` for every interface (set `--api-key` then) |
-| `--gpu N` | 0 | which R9700 (by PCI address) |
+| `--gpu N` or `--gpu A,B` | 0 | which R9700 (by PCI address); two numbers start one server on both cards ([Two R9700s](#two-r9700s---gpu-01)) |
+| `--tp 2` | off | image: one server on two cards. The script sets it for `--gpu A,B`; without the script, pass both render nodes |
 | `--cache DIR` | `~/paiton-models/qwen4-35b` | weights, checksum record and compile caches |
 | `--weights-dir DIR` | none | use weights you downloaded yourself (mounted read-only) |
 | `--download-only` | | download and check the weights, then exit |
@@ -1047,7 +1154,15 @@ Without the script, the same server starts with (replace the render node with yo
 ```bash
 docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   --group-add $(stat -c %g /dev/kfd) --group-add $(stat -c %g /dev/dri/renderD128) --ipc host -p 127.0.0.1:8000:8000 -v ~/paiton-models/qwen4-35b:/models/cache \
-  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5 --weights 3bit
+  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6 --weights 3bit
+```
+
+On two cards (replace both render nodes with your cards'):
+
+```bash
+docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 --device /dev/dri/renderD129 \
+  --group-add $(stat -c %g /dev/kfd) --group-add $(stat -c %g /dev/dri/renderD128) --ipc host -p 127.0.0.1:8000:8000 -v ~/paiton-models/qwen4-35b:/models/cache \
+  ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6 --weights 3bit --tp 2
 ```
 
 ## Known issues
@@ -1089,6 +1204,10 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
   greedy reply can vary with batch composition and arrival order (in any mode, as in vLLM itself), because
   overlapping requests share kernel launches and the shared draft budget splits differently as requests join and
   leave.
+- On two cards only the default start is measured: `--gpu 0,1` with `--weights 3bit` or `--weights 4bit`. The
+  other flags are refused there ([Two R9700s](#what-does-not-run-on-two-cards-yet)).
+- On two cards the server keeps about 30 GiB in host RAM. Two cards on a 32 GB machine are not tested.
+- Both cards must stay dedicated to the server, as one card must on a one-card start.
 
 ## Upcoming
 
@@ -1100,11 +1219,13 @@ docker run --rm -it --device /dev/kfd --device /dev/dri/renderD128 \
 - `--kv-host auto` together with `--fast-prefill`.
 - More context per user.
 - Session hibernation: park a conversation and resume it later from RAM or NVMe.
+- Prefix caching, `--exact-prefill` and `--kv-host` on two cards.
+- A larger window per request on two cards.
 
 ## Files
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5` @ `sha256:08fd90bb6c78761f464cf74ea4bb2f5bbcbfe620c629aa2af44324a4696dcab8`.
-  The r2.4 image (`...-20261214-r2.4` @ `sha256:691e3974f1b1cb2952cd3e0027ccb7c999a5dc2ad03466efd2e1b37d4c14d0d6`), the r2.3 image (`...-20261211-r2.3` @ `sha256:b2546799380b254547b0abdec47e877b67c4e8202d0c598f79b6cd1d36a7c95f`), the r2.2 image (`...-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`), the r2.1 image (`...-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`) and the r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stay available.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6` @ `sha256:885b6f71e66e9e093ea9201f485da95afdadc783fbcbd8465a2512e4340c056a`.
+  The r2.5 image (`...-20261217-r2.5` @ `sha256:08fd90bb6c78761f464cf74ea4bb2f5bbcbfe620c629aa2af44324a4696dcab8`), the r2.4 image (`...-20261214-r2.4` @ `sha256:691e3974f1b1cb2952cd3e0027ccb7c999a5dc2ad03466efd2e1b37d4c14d0d6`), the r2.3 image (`...-20261211-r2.3` @ `sha256:b2546799380b254547b0abdec47e877b67c4e8202d0c598f79b6cd1d36a7c95f`), the r2.2 image (`...-20261209-r2.2` @ `sha256:4b8ff5dc753a85f8522e4ca92b4af70f7e88c84c6126c2129a9c24882ea89fac`), the r2.1 image (`...-20261207-r2.1` @ `sha256:0601358229e3de4587b623fb3f59b17fc3a944cbf40b3f508cb4ce6364bc281d`) and the r1 image (`...-20261205-r1` @ `sha256:b88fe0129663b84c96869429ef3f0548ed0b70f7b15c569884b4e2be07d45e14`) stay available.
 - 3-bit weights: [EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4),
   revision 21ea0b3a79cc62a98a3959e019b34c88ca2a1880.
 - 4-bit weights: [EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4),

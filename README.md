@@ -33,10 +33,15 @@ and 1,494,586 with the 4-bit weights, up to 1,046,528 tokens per request, with n
 and prompt-reading speed ([details](models/Qwen4-35B-A3B/README.md#1m-context---kv-host)); `--kv-host fp8` keeps the
 r2.4 path.
 
+With two R9700s, `--gpu 0,1` runs it as one server on both cards: 20,106 tok/s prompt reading at the 8K depth and 486
+tok/s weighted decode on the 3-bit weights, against 14,007 and 369 on one card
+([details](models/Qwen4-35B-A3B/README.md#two-r9700s---gpu-01)).
+
 ```bash
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh                  # 3-bit
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --weights 4bit   # 4-bit
 bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --kv-host auto   # 3-bit KV cache, up to 1,046,528 tokens per request
+bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --gpu 0,1        # one server on two R9700s
 ```
 
 The server answers on this machine only (127.0.0.1:8000). To serve other machines, add `--listen 0.0.0.0 --api-key KEY`.
@@ -75,7 +80,7 @@ same within noise, with the 3-bit build taking at least 15 % less card memory
 ([model guide](models/Qwen4-35B-A3B/README.md#qualitybench-on-one-r9700)).
 
 [Model guide](models/Qwen4-35B-A3B/README.md) ·
-[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5) ·
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6) ·
 [3-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W4A8-Paiton-RDNA4) ·
 [3-bit low-refusal](https://huggingface.co/EliovpAI/Qwen4-35B-A3B-W3A8-Paiton-RDNA4-LowRefusal) ·
@@ -216,7 +221,12 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 19 December, Qwen4-35B-A3B r2.5 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5): `--kv-host auto` now keeps a
+**Latest release:** 22 December, Qwen4-35B-A3B r2.6 (image qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6): `--gpu 0,1` runs one server on two R9700s,
+20,106 tok/s prompt reading at the 8K depth and 486 tok/s weighted decode on the 3-bit weights. A start on one card is
+the same as in r2.5.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6) · [Model guide](models/Qwen4-35B-A3B/README.md).
+
+Before that, on 19 December: Qwen4-35B-A3B r2.5 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5): `--kv-host auto` now keeps a
 3-bit KV cache on the card, more than 2 million KV tokens with the 3-bit weights and 1,494,586 with the 4-bit weights,
 up to 1,046,528 tokens per request with no host RAM; `--kv-host fp8` keeps the r2.4 path.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5) · [Model guide](models/Qwen4-35B-A3B/README.md).
