@@ -1,0 +1,154 @@
+{
+ "environment": {
+  "VLLM_PLUGINS": "paiton_glimmer",
+  "VLLM_NO_USAGE_STATS": "1",
+  "VLLM_USE_V2_MODEL_RUNNER": "1",
+  "GPU_MAX_HW_QUEUES": "2",
+  "PYTORCH_ALLOC_CONF": "max_split_size_mb:64,per_process_memory_fraction:0.93",
+  "PAITON_GLIMMER_LIB_DIR": "/opt/paiton/glimmer",
+  "PAITON_GLIMMER_LINEAR": "native",
+  "PAITON_GLIMMER_ATTN": "native",
+  "PAITON_GLIMMER_LAYER": "fused",
+  "PAITON_GLIMMER_HEAD": "int8",
+  "PAITON_GLIMMER_SAMPLER": "native",
+  "PAITON_GLIMMER_DRAFTER": "native",
+  "PAITON_GLIMMER_TREE": "1",
+  "PAITON_GLIMMER_EMBED": "int8",
+  "PAITON_GLIMMER_STEP": "native",
+  "PAITON_GLIMMER_PFATTN": "1",
+  "PAITON_GLIMMER_STREAM": "native",
+  "PAITON_GLIMMER_PREFILL": "exact",
+  "PAITON_GLIMMER_READAHEAD": "1",
+  "PAITON_GLIMMER_AMODE1": "0"
+ },
+ "weights": {
+  "4bit": {
+   "label": "4-bit weights, the set closest to the original",
+   "libraries": [
+    "glimmer_head_gfx1201.so"
+   ]
+  },
+  "3bit": {
+   "label": "3-bit weights, faster and smaller",
+   "environment": {
+    "PAITON_GLIMMER_HEAD": "low"
+   },
+   "libraries": [
+    "glimmer_w3pf_gfx1201.so",
+    "w3_decode.so",
+    "libpaiton_glimmer_head_low.so"
+   ]
+  }
+ },
+ "arguments": {
+  "--served-model-name": "glimmer",
+  "--tensor-parallel-size": "1",
+  "--dtype": "bfloat16",
+  "--quantization": "paiton_glimmer",
+  "--hf-overrides": "{\"architectures\": [\"PaitonGlimmerForConditionalGeneration\"]}",
+  "--language-model-only": null,
+  "--gpu-memory-utilization": "0.9",
+  "--max-num-batched-tokens": "2048",
+  "--reasoning-parser": "muse_glimmer",
+  "--tool-call-parser": "muse_glimmer",
+  "--enable-auto-tool-choice": null,
+  "--structured-outputs-config": "{\"backend\": \"xgrammar\"}",
+  "--enable-prefix-caching": null,
+  "--prefix-cache-retention-interval": "32768"
+ },
+ "drafts": [
+  [
+   1,
+   4,
+   15
+  ],
+  [
+   5,
+   5,
+   11
+  ],
+  [
+   6,
+   8,
+   7
+  ],
+  [
+   9,
+   10,
+   5
+  ],
+  [
+   11,
+   16,
+   3
+  ]
+ ],
+ "drafts_chain": [
+  [
+   1,
+   4,
+   15
+  ],
+  [
+   5,
+   5,
+   11
+  ],
+  [
+   6,
+   8,
+   7
+  ],
+  [
+   9,
+   10,
+   5
+  ],
+  [
+   11,
+   16,
+   3
+  ]
+ ],
+ "speculative_config": {
+  "method": "dflash"
+ },
+ "reasoning_config": {
+  "reasoning_start_str": " to=self<|message|>",
+  "reasoning_end_str": "<|eom|>"
+ },
+ "vision": {},
+ "prompt_graph_sizes": [],
+ "kv_modes": {
+  "fp8": {
+   "--kv-cache-dtype": "fp8",
+   "--block-size": "16"
+  },
+  "bf16": {
+   "--block-size": "16"
+  }
+ },
+ "kv_default": "fp8",
+ "max_model_len": {
+  "fp8": 262144,
+  "bf16": 262144
+ },
+ "context_limit": {
+  "fp8": 524288,
+  "bf16": 262144
+ },
+ "max_num_seqs": 16,
+ "prefix_cache": true,
+ "compile_seed": false,
+ "card_gib_min": 21,
+ "card": {
+  "server_gib": 18.9,
+  "graphs_gib": 1.1,
+  "conversation_gib": 0.3,
+  "bytes_per_token": {
+   "fp8": 7680,
+   "bf16": 15360
+  }
+ },
+ "host_ram_gib": 8
+}

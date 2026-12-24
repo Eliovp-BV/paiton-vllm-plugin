@@ -1,0 +1,7 @@
+{
+ "weights_default": "3bit",
+ "read_ahead": {
+  "3bit": false,
+  "4bit": false
+ }
+}

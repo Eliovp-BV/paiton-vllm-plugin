@@ -20,6 +20,31 @@ Docker launcher.
 [Quick start](#quick-start) · [All models](#models) · [Requirements](#requirements) · [Documentation](#documentation) ·
 [Support](#support)
 
+## New: Muse-Glimmer-1.5-30B
+
+Meta's Muse-Glimmer-1.5-30B now runs on one R9700, with 3-bit or 4-bit weights and a drafter. It thinks before it answers. The 3-bit set starts without a flag and
+decodes one request at 208.6 tok/s with thinking (BetterBench, weighted decode, short prompts); the 4-bit set decodes 178.0. 3-bit is faster and leaves more
+room for long chats, 4-bit is closer to the full model: KL 0.032 against 0.055. At the default thinking level both sets score a little lower than the 16-bit model
+([QualityBench](models/Muse-Glimmer-1.5-30B/README.md#qualitybench)). A request can have up to 262,144 tokens of context; behind long
+prompts answers come more slowly ([Speed](models/Muse-Glimmer-1.5-30B/README.md#speed)).
+
+```bash
+bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh
+```
+
+| One R9700, 300 W | 3-bit (default) | 4-bit (`--weights 4bit`) |
+| --- | --- | --- |
+| Weighted decode, 1 request (BetterBench, short prompts), with / without thinking, tok/s | 208.6 / 231.0 | 178.0 / 198.6 |
+| Total, 1 / 8 requests at once, short prompts, tok/s | 185.3 / 707.8 | 160.9 / 632.1 |
+| Prompt reading, 6.1K / 47K tokens, tok/s | 3,437 / 3,036 | 3,516 / 3,091 |
+| First token, 1.7K-token prompt, s | 0.50 | 0.50 |
+| KL to the 16-bit model (0 = the same) | 0.055 | 0.032 |
+| Context per request, tokens | 262,144 | 262,144 |
+
+[Model guide](models/Muse-Glimmer-1.5-30B/README.md) · [3-bit weights](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W3A8-Paiton-RDNA4) ·
+[4-bit weights](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W4A8-Paiton-RDNA4) ·
+[Drafter](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-DFlash2-W4A8-Paiton-RDNA4)
+
 ## New: Qwen4-35B-A3B
 
 Qwen4-35B-A3B now runs on one R9700 with 3-bit or 4-bit weights. One image holds both weight sets and our drafter,
@@ -189,6 +214,7 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
+| 1x R9700 | Agents, coding and long reasoning, text only | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | 208.6 tok/s on short prompts; up to 262,144 tokens per request |
 | 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 346.3 tok/s, 499,712 tokens per request |
 | 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 330.3 tok/s, 262,144 tokens per request |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
@@ -335,6 +361,7 @@ Free disk space for the first start (image sizes as Docker stores them, unpacked
 
 | Model | Disk |
 | --- | --- |
+| Muse-Glimmer-1.5-30B | 18.2 GB of weights and drafter (4-bit set: 21.1 GB), and the image (53.5 GB on disk) |
 | MiniCPM5-2B | 60 GB, the container runtime included |
 | Qwen3.8 27B | about 103 GB with the 3-bit weights: the r8 image (68.1 GB), the target (23.4 GB), the draft model (2.1 GB) and the 3-bit weights (9.6 GB) |
 | Qwen3.8 Flash Next | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus the image: 41 GB for the 3-bit torch modes, 56 GB for the 4-bit and the other native modes, 70 GB for the 3-bit `--fn-worker native` |
@@ -365,6 +392,7 @@ These models provide an OpenAI-compatible API through vLLM.
 
 | Model and guide | Main use | Benchmarks |
 | --- | --- | --- |
+| [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | Text, tools and reasoning on a single R9700; 3-bit or 4-bit weights with Meta's drafter | [Results](models/Muse-Glimmer-1.5-30B/README.md#speed) |
 | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Chat, coding, tools and image input on a single R9700; 3-bit or 4-bit weights with our drafter, up to 499,712 tokens per request | [Results](models/Qwen4-35B-A3B/README.md#speed) |
 | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md) | Chat and coding on a single R9700; accuracy, speed and long-conversation profiles | [Results](models/Qwen3.8-MXFP4-DFlash2/README.md#benchmarks) |
 | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md) | Chat and coding on two R9700s; 3-bit or 4-bit, with optional image input on supported 4-bit profiles | [Results](models/Qwen3.8-Flash-Next/BENCHMARKS.md) |
