@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Start Muse-Glimmer-1.5-30B on one AMD Radeon AI PRO R9700.
 #   bash run-muse-glimmer.sh [--gpu N] [--cache DIR] [--port P] [--listen ADDR] [--image REF] [--dry-run] [options]
-# Options of the server (see --help): --weights 3bit|4bit, --kv fp8|bf16, --max-model-len N, --max-num-seqs N, --no-prefix-cache, --fix-date,
+# Options of the server (see --help): --weights 3bit|4bit, --kv fp8|bf16, --max-model-len N, --max-num-seqs N, --no-prefix-cache, --fix-date, --metrics,
 # --api-key KEY, --weights-dir DIR and --draft-dir DIR (folders you downloaded yourself, mounted read-only).
 # --dry-run prints the docker command and starts nothing.
 # --listen ADDR is the host address the API port is published on: 127.0.0.1 (default) answers only this machine;
 # --listen 0.0.0.0 publishes it on every interface (then set --api-key).
 # --gpu N picks the N-th R9700 (0 = the first by PCI address); the card is found by its PCI ids, not a fixed name.
 set -euo pipefail
-IMAGE=${PAITON_GLIMMER_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261223-r1}
+IMAGE=${PAITON_GLIMMER_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1}
 KEY=() GPU=0 CACHE=${HOME}/paiton-models/muse-glimmer-1.5-30b PORT=8000 LISTEN=127.0.0.1 DRY=0 ARGS=() MOUNTS=()
 while (($#)); do
   case $1 in

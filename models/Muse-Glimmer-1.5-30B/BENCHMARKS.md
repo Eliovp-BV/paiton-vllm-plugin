@@ -1,14 +1,14 @@
 # Muse-Glimmer-1.5-30B benchmarks
 
-## r1 (23 December 2026)
+## r1 (24 December 2026)
 
-Every speed on this page was measured on one image in two runs: run 1 on 23 December 2026, 21:37 UTC, run 2 on 24 December 2026, 01:03 UTC, and the long prompts in runs of their own on 24 December 2026, on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). In run 1 one card served the 3-bit set and the
-other the 4-bit set; after half of the run they changed places with fresh servers. Run 2 repeated only rows with several requests at once, because the memory clock check of run 1 left too few valid rounds there. Each server started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
+The speeds of short prompts were measured on the image below, except the values marked ¹, in one run on 24 December 2026, 19:53 UTC. The long prompts were measured earlier on 24 December, on the build before it, with the same weights. All of it ran on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). One card served the 3-bit set and the
+other the 4-bit set; after half of the run they changed places with fresh servers. Eight parts were measured again later that evening, on the same image with fresh servers, because other programs ran on the test machine during the first try: the second round with thinking and without thinking of both sets, and one round each of 3-bit with 1 and 4 requests and 4-bit with 4 and 8 requests. For the same reason one round of 4-bit with 1 request was left out, and the three prompt lengths of the 3-bit set marked ¹ come from the build before. Each server started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
 
-- Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261223-r1` @ `sha256:8b82b62b848d066f5ab197bcfa4416efe5d838878d2ed611cc5b4d18c252ac99`. Measured on the build one step before this image. The last step corrected the notice file and added one comment line to 24 Python files; no code changed.
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1` @ `sha256:1ded49fc9a05141c5b517c253c418772d9e3c6f1ed239ebc69ca2a3753da4874`
 - Benchmark: BetterBench 26.12.1.1, temperature 0.7, top-p 0.95, top-k 20. Every request has a unique beginning, so the prefix cache never helps. With thinking, `reasoning_effort` is xhigh.
 - We read the card's memory clock during every part. A part with a low clock does not count and is repeated. For prompts above 300,000 tokens we allow the clock to be one step lower in up to 15 % of the readings, all of them after the first 250,000 tokens, if the time is within 2 % of what the shorter prompts predict. We set these numbers after seeing four rejected measurements and before any new one.
-- Raw results: [3-bit](benchmarks/2026-12-23-r1/3bit/) and [4-bit](benchmarks/2026-12-23-r1/4bit/), one JSON file for each part. We took out the host name and the card listing.
+- Raw results: [3-bit](benchmarks/2026-12-24-r1/3bit/) and [4-bit](benchmarks/2026-12-24-r1/4bit/), one JSON file for each part. We took out the host name and the card listing.
 
 ### One request
 
@@ -16,28 +16,28 @@ Medians in tokens per second, 20 replies for each category and column. The weigh
 
 | Category | 3-bit, thinking | 3-bit, no thinking | 4-bit, thinking | 4-bit, no thinking |
 |---|---|---|---|---|
-| chat | 208.0 | 167.7 | 196.4 | 120.5 |
-| code | 191.2 | 245.2 | 160.8 | 230.2 |
-| file_edit | 251.9 | 312.4 | 227.7 | 273.2 |
-| json | 251.6 | 318.3 | 215.5 | 266.2 |
-| math | 226.8 | 304.3 | 183.5 | 252.0 |
-| prose | 147.7 | 120.3 | 132.7 | 81.7 |
-| reasoning | 167.8 | 132.5 | 137.7 | 115.1 |
-| summarization | 326.4 | 338.7 | 272.6 | 269.6 |
-| **weighted decode** | **208.6** | **231.0** | **178.0** | **198.6** |
-| 95 % range | 197 to 223 | 213 to 259 | 168 to 186 | 182 to 214 |
-| each half alone | 215.7, 205.9 | 251.6, 217.3 | 179.3, 175.9 | 204.2, 195.7 |
+| chat | 246.8 | 162.0 | 208.3 | 121.2 |
+| code | 192.8 | 314.0 | 163.9 | 254.9 |
+| file_edit | 265.4 | 317.5 | 245.9 | 297.7 |
+| json | 252.7 | 350.0 | 222.2 | 257.4 |
+| math | 264.9 | 324.3 | 188.6 | 263.8 |
+| prose | 153.0 | 104.6 | 133.1 | 87.9 |
+| reasoning | 176.0 | 144.8 | 147.0 | 128.9 |
+| summarization | 298.9 | 380.7 | 271.5 | 337.5 |
+| **weighted decode** | **210.3** | **261.2** | **183.6** | **217.6** |
+| 95 % range | 197 to 232 | 228 to 278 | 173 to 196 | 194 to 227 |
+| each half alone | 212.7, 213.8 | 254.7, 254.3 | 182.7, 184.5 | 218.5, 212.4 |
 
 ### Several requests at once
 
-48 requests a round, spread over all eight categories, with thinking. Total is all output tokens divided by the wall time; with more than one valid round it is their mean. For the 3-bit set, 2, 4 and 8 requests are the valid rounds of both runs together. For the 4-bit set, 4 and 8 requests come from run 2 alone. All other rows are from run 1.
+48 requests a round, spread over all eight categories, with thinking. Total is all output tokens divided by the wall time; with more than one valid round it is their mean.
 
 | Requests | 3-bit, tok/s | rounds | 4-bit, tok/s | rounds |
 |---|---|---|---|---|
-| 1 | 185.3 | 183.7, 186.8 | 160.9 | 159.4, 162.3 |
-| 2 | 332.9 | 333.1, 327.5, 323.0, 348.2 | 287.0 | 291.0, 283.0 |
-| 4 | 501.0 | 501.2, 504.4, 488.2, 510.0 | 458.5 | 461.7, 441.9, 471.8 |
-| 8 | 707.8 | 702.4, 704.5, 712.9, 711.6 | 632.1 | 645.1, 626.8, 624.3 |
+| 1 | 198.6 | 198.1, 199.0 | 161.7 | 161.7 |
+| 2 | 333.0 | 331.8, 334.2 | 292.8 | 288.5, 297.1 |
+| 4 | 504.5 | 489.2, 511.1, 513.1 | 459.7 | 473.8, 447.2, 458.1 |
+| 8 | 702.0 | 702.0, 712.7, 691.2 | 649.9 | 645.2, 632.1, 672.3 |
 
 ### Reading a prompt
 
@@ -45,18 +45,20 @@ One request, nothing in the cache, medians of 5 prompts up to 24K tokens and of 
 
 | Prompt, tokens | 3-bit, tok/s | first token, s | 4-bit, tok/s | first token, s |
 |---|---|---|---|---|
-| 1,666 | 3,372 | 0.50 | 3,358 | 0.50 |
-| 6,068 | 3,437 | 1.76 | 3,516 | 1.74 |
-| 7,963 | 3,456 | 2.30 | 3,503 | 2.28 |
-| 11,942 | 3,403 | 3.51 | 3,474 | 3.45 |
-| 23,900 | 3,269 | 7.31 | 3,330 | 7.17 |
-| 31,751 | 3,191 | 9.95 | 3,249 | 9.83 |
-| 46,810 | 3,036 | 15.42 | 3,091 | 15.17 |
-| 63,997 | 2,884 | 22.18 | 2,926 | 21.92 |
+| 1,666 | 3,372¹ | 0.50¹ | 3,432 | 0.48 |
+| 6,068 | 3,437¹ | 1.76¹ | 3,473 | 1.74 |
+| 8,017 | 3,461 | 2.31 | 3,500 | 2.28 |
+| 11,900 | 3,432 | 3.46 | 3,472 | 3.45 |
+| 23,890 | 3,287 | 7.27 | 3,332 | 7.15 |
+| 31,918 | 3,201 | 9.97 | 3,246 | 9.87 |
+| 46,810 | 3,036¹ | 15.42¹ | 3,091 | 15.13 |
+| 63,875 | 2,890 | 22.10 | 2,931 | 21.83 |
+
+¹ Measured on the build before this image, with the same weights. Raw results: `3bit/previous-build-prompts.json`.
 
 ### Long prompts
 
-One request at a time, with drafts, `reasoning_effort` low. "From the cache" is the next turn of the same conversation. The decode speed is over two answers of 300 tokens behind the prompt. In brackets: how many readings a median stands on. In the second half of a 512K prompt both of our cards ran their memory one step slower at times. The first-token times are within 1 % of what the shorter prompts predict.
+Measured on the build before this image, with the same weights. One request at a time, with drafts, `reasoning_effort` low. "From the cache" is the next turn of the same conversation. The decode speed is over two answers of 300 tokens behind the prompt. In brackets: how many readings a median stands on. In the second half of a 512K prompt both of our cards ran their memory one step slower at times. The first-token times are within 1 % of what the shorter prompts predict.
 
 | Prompt, set | First token, s | from the cache, s | decode, tok/s | hidden facts found |
 |---|---|---|---|---|
@@ -71,7 +73,7 @@ Prompts that were read while a large copy of another job ran on the test machine
 
 ### Accuracy
 
-The answer tests, the KL and the memory tests ran on earlier builds of this image, with the same weights and the same kernels for the model itself; for the 4-bit set the drafter's library is newer now. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
+The speeds with short prompts, except the values marked ¹, and the size of the KV cache were measured on this image itself. The answer tests, the KL, the memory tests, the JSON tests, the start times and the long prompts come from earlier builds of it, with the same weights. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
 
 | | 16-bit model | 3-bit | 4-bit |
 |---|---|---|---|

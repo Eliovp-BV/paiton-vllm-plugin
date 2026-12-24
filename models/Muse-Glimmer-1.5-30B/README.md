@@ -10,16 +10,18 @@ The server starts with the 3-bit set. It is faster and leaves more room for long
 
 | One R9700, 300 W | 3-bit (default) | 4-bit |
 |---|---|---|
-| Weighted decode, 1 request (BetterBench, short prompts), with / without thinking, tok/s | 208.6 / 231.0 | 178.0 / 198.6 |
+| Weighted decode, 1 request (BetterBench, short prompts), with / without thinking, tok/s | 210.3 / 261.2 | 183.6 / 217.6 |
 | Decode behind a prompt of 128K / 256K / 512K tokens, 1 request, tok/s | 118 / 87 / 68 | 98 / 75 / 65 |
-| Total, 1 / 2 / 4 / 8 requests at once, short prompts, tok/s | 185.3 / 332.9 / 501.0 / 707.8 | 160.9 / 287.0 / 458.5 / 632.1 |
-| Prompt reading, 6.1K / 24K / 64K tokens, tok/s | 3,437 / 3,269 / 2,884 | 3,516 / 3,330 / 2,926 |
-| First token, 1.7K-token prompt, s | 0.50 | 0.50 |
+| Total, 1 / 2 / 4 / 8 requests at once, short prompts, tok/s | 198.6 / 333.0 / 504.5 / 702.0 | 161.7 / 292.8 / 459.7 / 649.9 |
+| Prompt reading, 6.1K / 24K / 64K tokens, tok/s | 3,437¹ / 3,287 / 2,890 | 3,473 / 3,332 / 2,931 |
+| First token, 1.7K-token prompt, s | 0.50¹ | 0.48 |
 | KV cache, tokens | 1,512,052 | 1,178,071 |
 | KL to the 16-bit model (0 = the same) | 0.055 | 0.032 |
 | Context per request, tokens | 262,144 | 262,144 |
 
-All numbers: one server on one R9700 (32 GB, 300 W), the image named under [Quick start](#quick-start) unless a section says otherwise. The answer tests, the KL and the memory tests ran on earlier builds of this image, with the same weights and the same kernels for the model itself; for the 4-bit set the drafter's library is newer now. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
+¹ Measured on the build before this image, with the same weights.
+
+All numbers: one server on one R9700 (32 GB, 300 W), the image named under [Quick start](#quick-start) unless a section says otherwise. The speeds with short prompts, except the values marked ¹, and the size of the KV cache were measured on this image itself. The answer tests, the KL, the memory tests, the JSON tests, the start times and the long prompts come from earlier builds of it, with the same weights. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
 [How we measured](#how-we-measured) has the method.
 
 [Quick start](#quick-start) · [Requirements](#requirements) · [Use the server](#use-the-server) ·
@@ -47,7 +49,7 @@ files and the graphs and take about 86 s (4-bit: 88 s). A new image version, the
 `Paiton Muse-Glimmer-1.5-30B: ready on port 8000`. With `--port`, that line still says 8000, the port inside the container. The server answers on this machine only
 (127.0.0.1); for other machines add `--listen 0.0.0.0 --api-key KEY`.
 
-Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261223-r1` (`sha256:8b82b62b848d066f5ab197bcfa4416efe5d838878d2ed611cc5b4d18c252ac99`). Weights:
+Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1` (`sha256:1ded49fc9a05141c5b517c253c418772d9e3c6f1ed239ebc69ca2a3753da4874`). Weights:
 [3-bit](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W3A8-Paiton-RDNA4), [4-bit](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W4A8-Paiton-RDNA4), [drafter](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-DFlash2-W4A8-Paiton-RDNA4).
 
 ## Requirements
@@ -175,24 +177,22 @@ keep one setting per conversation.
 
 ## Speed
 
-Measured on the build one step before this image. The last step corrected the notice file and added one comment line to 24 Python files; no code changed.
-
 ### Decode, one request, by prompt category
 
 Tokens per second. "Thinking" and "no thinking" are explained below the tables.
 
 | BetterBench category | 3-bit, thinking | 3-bit, no thinking | 4-bit, thinking | 4-bit, no thinking |
 |---|---|---|---|---|
-| code | 191.2 | 245.2 | 160.8 | 230.2 |
-| reasoning | 167.8 | 132.5 | 137.7 | 115.1 |
-| prose | 147.7 | 120.3 | 132.7 | 81.7 |
-| json | 251.6 | 318.3 | 215.5 | 266.2 |
-| file_edit | 251.9 | 312.4 | 227.7 | 273.2 |
-| summarization | 326.4 | 338.7 | 272.6 | 269.6 |
-| chat (no weight) | 208.0 | 167.7 | 196.4 | 120.5 |
-| math (no weight) | 226.8 | 304.3 | 183.5 | 252.0 |
-| **weighted decode** | **208.6** | **231.0** | **178.0** | **198.6** |
-| 95 % range of the weighted decode | 197 to 223 | 213 to 259 | 168 to 186 | 182 to 214 |
+| code | 192.8 | 314.0 | 163.9 | 254.9 |
+| reasoning | 176.0 | 144.8 | 147.0 | 128.9 |
+| prose | 153.0 | 104.6 | 133.1 | 87.9 |
+| json | 252.7 | 350.0 | 222.2 | 257.4 |
+| file_edit | 265.4 | 317.5 | 245.9 | 297.7 |
+| summarization | 298.9 | 380.7 | 271.5 | 337.5 |
+| chat (no weight) | 246.8 | 162.0 | 208.3 | 121.2 |
+| math (no weight) | 264.9 | 324.3 | 188.6 | 263.8 |
+| **weighted decode** | **210.3** | **261.2** | **183.6** | **217.6** |
+| 95 % range of the weighted decode | 197 to 232 | 228 to 278 | 173 to 196 | 194 to 227 |
 
 These speeds hold for short prompts: BetterBench's have about 180 to 320 tokens. The speeds behind long prompts:
 
@@ -202,7 +202,7 @@ These speeds hold for short prompts: BetterBench's have about 180 to 320 tokens.
 | 256K tokens | 87 | 75 |
 | 512K tokens | 68 | 65 |
 
-These runs used the low thinking level and other questions than BetterBench ([Long prompts](#long-prompts)), so the two tables are no exact comparison.
+These runs used the build before this image, the low thinking level and other questions than BetterBench ([Long prompts](#long-prompts)), so the two tables are no exact comparison.
 
 Behind long prompts the model writes more slowly, because each step takes longer. How many tokens a step gives depends on the task as well: the drafter sees the last 2,048 tokens only,
 so where an answer repeats text from further back, fewer of its drafts are accepted.
@@ -218,10 +218,10 @@ The drafter guesses best when the next words are predictable. At this model's ow
 
 | Requests | 3-bit, total tok/s | 4-bit, total tok/s | Drafts per request and step |
 |---|---|---|---|
-| 1 | 185.3 | 160.9 | 15 |
-| 2 | 332.9 | 287.0 | 15 |
-| 4 | 501.0 | 458.5 | 15 |
-| 8 | 707.8 | 632.1 | 7 |
+| 1 | 198.6 | 161.7 | 15 |
+| 2 | 333.0 | 292.8 | 15 |
+| 4 | 504.5 | 459.7 | 15 |
+| 8 | 702.0 | 649.9 | 7 |
 
 With thinking, and with short prompts as above. The server lowers the number of drafts as more requests run, so that one step stays short.
 
@@ -231,17 +231,19 @@ One request, nothing in the prefix cache.
 
 | Prompt tokens | 3-bit, prompt tok/s | 3-bit, first token, s | 4-bit, prompt tok/s | 4-bit, first token, s |
 |---|---|---|---|---|
-| 1.7K | 3,372 | 0.50 | 3,358 | 0.50 |
-| 6.1K | 3,437 | 1.76 | 3,516 | 1.74 |
-| 12K | 3,403 | 3.51 | 3,474 | 3.45 |
-| 24K | 3,269 | 7.31 | 3,330 | 7.17 |
-| 47K | 3,036 | 15.42 | 3,091 | 15.17 |
-| 64K | 2,884 | 22.18 | 2,926 | 21.92 |
+| 1.7K | 3,372¹ | 0.50¹ | 3,432 | 0.48 |
+| 6.1K | 3,437¹ | 1.76¹ | 3,473 | 1.74 |
+| 12K | 3,432 | 3.46 | 3,472 | 3.45 |
+| 24K | 3,287 | 7.27 | 3,332 | 7.15 |
+| 47K | 3,036¹ | 15.42¹ | 3,091 | 15.13 |
+| 64K | 2,890 | 22.10 | 2,931 | 21.83 |
+
+¹ Measured on the build before this image, with the same weights.
 
 ### Long prompts
 
 One request at a time. "From the cache" is the next turn of the same conversation: a short new question behind the same text.
-Times are medians of 3 readings at 128K and 2 at 256K. At 512K the first token is the median of 3 readings with the 3-bit set and 2 with the 4-bit set; the times from the cache and the decode speeds are medians of 4. All with `reasoning_effort` low, temperature 0.7, top-p 0.95 and top-k 20.
+The long prompts were measured on the build before this image, with the same weights. Times are medians of 3 readings at 128K and 2 at 256K. At 512K the first token is the median of 3 readings with the 3-bit set and 2 with the 4-bit set; the times from the cache and the decode speeds are medians of 4. All with `reasoning_effort` low, temperature 0.7, top-p 0.95 and top-k 20.
 
 | Prompt tokens, set | First token, s | First token from the cache, s | Hidden facts found |
 |---|---|---|---|
@@ -385,7 +387,7 @@ over to these files.
 
 - BetterBench 26.12.1.1, prompts not in the cache, medians after warm-ups, 2 rounds. Chat and math run as well but do not count in the
   weighted decode.
-- Several requests at once: 48 requests a round, all output tokens divided by the time. The totals are means of 2 to 4 rounds, which come from two runs with the same image; `BENCHMARKS.md` lists each round.
+- Several requests at once: 48 requests a round, all output tokens divided by the time. The totals are means of 2 or 3 rounds; 4-bit with 1 request is one round. `BENCHMARKS.md` lists each round.
 - Prompt speed and first token: the median of 5 prompts up to 24K tokens and of 3 at 47K and 64K. The server's own tokenizer counts the tokens, chat template
   included.
 - With thinking: `reasoning_effort` is xhigh, so most of the measured tokens are thinking text.
@@ -408,13 +410,14 @@ and the other options you may know from Qwen4-35B-A3B are not in this version.
 | `--max-num-seqs N` | 16 | requests served at once |
 | `--no-prefix-cache` | prefix cache on | read every prompt in full |
 | `--fix-date` | off | keep the start day's date in every prompt |
+| `--metrics` | off | every reply, streamed or not, also reports its token counts, the tokens read from the prefix cache and its timings, for tools such as Llama-Swap; `/load` shows how many requests are running. A request for several answers at once (`n` above 1) gets no timings |
 | `--gpu N` | 0 | the N-th R9700 by PCI address |
 | `--port P`, `--listen ADDR` | 8000, 127.0.0.1 | where the API answers |
 | `--api-key KEY` | none | require this key; it is passed on as an environment variable, so no process list shows it |
 | `--weights-dir DIR`, `--draft-dir DIR` | none | use folders you downloaded yourself; the 4-bit folder needs `--weights 4bit` as well |
 | `--cache DIR` | `~/paiton-models/muse-glimmer-1.5-30b` | downloads and compile caches |
 | `--offline`, `--download-only` | off | use only what is there; or download, check and stop |
-| `--without PART[,PART]` | none | switch off `drafter`, `tree`, `prompt-attention`, `native-step`, `native-sampler` or `native-streaming`, to find the cause of a problem; not a measured setup |
+| `--without PART[,PART]` | none | switch off `drafter`, `tree`, `prompt-attention`, `native-step`, `native-sampler`, `native-streaming` or `read-ahead`, to find the cause of a problem; not a measured setup |
 | `--no-warm-up` | off | skip the start-up requests |
 | `--dry-run` | off | print the docker command |
 

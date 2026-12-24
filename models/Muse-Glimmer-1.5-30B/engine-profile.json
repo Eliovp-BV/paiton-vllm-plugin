@@ -3,7 +3,7 @@
   "VLLM_PLUGINS": "paiton_glimmer",
   "VLLM_NO_USAGE_STATS": "1",
   "VLLM_USE_V2_MODEL_RUNNER": "1",
-  "GPU_MAX_HW_QUEUES": "2",
+  "GPU_MAX_HW_QUEUES": "1",
   "PYTORCH_ALLOC_CONF": "max_split_size_mb:64,per_process_memory_fraction:0.93",
   "PAITON_GLIMMER_LIB_DIR": "/opt/paiton/glimmer",
   "PAITON_GLIMMER_LINEAR": "native",
@@ -18,7 +18,8 @@
   "PAITON_GLIMMER_PFATTN": "1",
   "PAITON_GLIMMER_STREAM": "native",
   "PAITON_GLIMMER_PREFILL": "exact",
-  "PAITON_GLIMMER_READAHEAD": "1",
+  "PAITON_GLIMMER_READAHEAD": "0",
+  "PAITON_GLIMMER_READAHEAD_ONE": "1",
   "PAITON_GLIMMER_AMODE1": "0"
  },
  "weights": {

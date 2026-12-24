@@ -69,7 +69,7 @@ WITHOUT = {
     'native-step': {'STEP': 'vllm', 'TREE': '0'},
     'native-sampler': {'SAMPLER': 'stock', 'TREE': '0'},
     'native-streaming': {'STREAM': 'vllm'},
-    'read-ahead': {'READAHEAD': '0', 'GPU_MAX_HW_QUEUES': '1'},   # its second stream is the only reason for the second hardware queue
+    'read-ahead': {'READAHEAD_ONE': '0'},   # the form on the step's own hardware queue
 }
 FIXED = {n: 'cannot be switched off: the weight files hold the 8-bit embedding only, and it runs in the fused layer' for n in ('fused-layer', 'int8-embedding')}
 
@@ -357,6 +357,9 @@ def build_parser(profile):
                     help="keep today's date (UTC) in every prompt while this server runs. The model's prompt format holds the "
                          'current date, so without this a cached conversation is read again once after midnight UTC; with '
                          'it the model is told an old date on later days')
+    ap.add_argument('--metrics', action='store_true',
+                    help='every reply also says how many tokens it took, how many of them came from the prefix cache and how fast it ran, in a stream '
+                         'too, for tools such as Llama-Swap; /load counts the requests that are running')
     ap.add_argument('--host', default='0.0.0.0', help='address the API listens on inside the container')
     ap.add_argument('--port', type=bounded('--port', 1, 65535), default=8000, help='API port (default 8000)')
     ap.add_argument('--api-key', default=os.environ.get('VLLM_API_KEY'),
@@ -448,6 +451,8 @@ def main(argv=None, profile=None, locks=None):
     date = time.strftime('%Y-%m-%d', time.gmtime()) if a.fix_date else None
     if date:
         opts['--default-chat-template-kwargs'] = json.dumps({'current_date': date})
+    if a.metrics:
+        opts.update(dict.fromkeys(('--enable-prompt-tokens-details', '--enable-force-include-usage', '--enable-per-request-metrics', '--enable-server-load-tracking')))
     opts.update({'--host': a.host, '--port': str(a.port)})
     command = ['vllm', 'serve', str(dirs[a.weights]), *(x for k, v in opts.items() for x in ([k] if v is None else [k, *v] if isinstance(v, list) else [k, v]))]
 
