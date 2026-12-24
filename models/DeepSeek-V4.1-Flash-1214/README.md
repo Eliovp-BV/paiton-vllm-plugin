@@ -1,5 +1,7 @@
 # DeepSeek-V4.1-Flash-1214 on two R9700s
 
+[![Video: DeepSeek V4.1 Flash on two R9700s (MP4)](media/paiton-deepseek-v41-flash.png)](media/paiton-deepseek-v41-flash.mp4)
+
 [deepseek-ai/DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) (763B parameters,
 40 layers, 384 routed experts per layer, 6 picked per token) on two AMD Radeon AI PRO R9700 cards (32 GB each),
 served through vLLM 0.29's OpenAI-compatible server with the Paiton plugin. Our own engine runs the model: HIP kernels
