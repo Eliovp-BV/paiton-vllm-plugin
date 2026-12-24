@@ -229,6 +229,7 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 | 2x R9700 | A larger model, fastest | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 3-bit | about 287 tok/s, 98K-token window; 128 GB+ of RAM |
 | 2x R9700 | A larger model, most accurate | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit | the 16-bit model's task scores, about 245 tok/s; 196 GB+ of RAM |
 | 2x R9700 | Coding agents | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit, `--prefix-caching` | 262K-token window; a repeated 200K-token prompt starts in under 1 s |
+| 2x R9700 | The largest model here, on a PC with 256 GB of RAM | [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md), 2-bit and 3-bit experts | 77.3 tok/s, 65,600 tokens per request, one request at a time; 400 GB of disk |
 | 1x R9700 | Images, video or 3D | [Image](#image-generation) · [Video](#video-generation) · [3D](#3d-generation) | see the pictures below |
 
 Speeds are for one request at a time; several requests at once add up to more (489 tok/s for eight requests on the 27B
@@ -249,17 +250,24 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 22 December, Qwen4-35B-A3B r2.6 (image qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6): `--gpu 0,1` runs one server on two R9700s,
+**Latest release:** 24 December, DeepSeek-V4.1-Flash-1214 r1 on two R9700s (image deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1): a 763B-parameter
+model on two cards and a PC with 256 GB of RAM. It decodes at 77.3 tok/s (BetterBench weighted, greedy, one
+request) and answers a 16K-token prompt after 7.20 s.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1) · [Model guide](models/DeepSeek-V4.1-Flash-1214/README.md) · [Weights](https://huggingface.co/EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4).
+
+Before that, on 24 December: [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) r1 on one R9700.
+
+Earlier, on 22 December: Qwen4-35B-A3B r2.6 (image qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6): `--gpu 0,1` runs one server on two R9700s,
 20,106 tok/s prompt reading at the 8K depth and 486 tok/s weighted decode on the 3-bit weights. A start on one card is
 the same as in r2.5.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6) · [Model guide](models/Qwen4-35B-A3B/README.md).
 
-Before that, on 19 December: Qwen4-35B-A3B r2.5 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5): `--kv-host auto` now keeps a
+Earlier, on 19 December: Qwen4-35B-A3B r2.5 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5): `--kv-host auto` now keeps a
 3-bit KV cache on the card, more than 2 million KV tokens with the 3-bit weights and 1,494,586 with the 4-bit weights,
 up to 1,046,528 tokens per request with no host RAM; `--kv-host fp8` keeps the r2.4 path.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/qwen4-35b-a3b-rocm10-vllm029-20261217-r2.5) · [Model guide](models/Qwen4-35B-A3B/README.md).
 
-Before that, on 14 December: Qwen4-35B-A3B r2.4 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4): fast prefill by default on
+Earlier, on 14 December: Qwen4-35B-A3B r2.4 on one R9700 (image qwen4-35b-a3b-rocm10-vllm029-20261214-r2.4): fast prefill by default on
 every weight set (`--exact-prefill` for the exact output and the largest KV cache), 369 tok/s weighted decode for one
 request and 843 tok/s at 8 requests on the 3-bit set, 1M context with `--kv-host auto` on both weight sets, a fix for a rare memory fault with
 fast prefill ([issue 39](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/39)), and a BetterBench
@@ -352,7 +360,7 @@ folder. For another model, follow its guide below.
 
 | Requirement | What you need |
 | --- | --- |
-| **GPU** | Radeon AI PRO R9700, 32 GB. Most guides run on a single card; Flash Next needs two. The [AMD Instinct](#amd-instinct) builds list their own GPUs. Other GPUs have not been qualified. |
+| **GPU** | Radeon AI PRO R9700, 32 GB. Most guides run on a single card; Flash Next and DeepSeek V4.1 Flash need two. The [AMD Instinct](#amd-instinct) builds list their own GPUs. Other GPUs have not been qualified. |
 | **Host** | Linux x86-64 with a working AMD GPU driver. Our test host runs Ubuntu 24.04 with kernel 6.17.0 and amdgpu-dkms 7.1.3 (MES firmware 0x91). Other distros, kernels and drivers are untested. The Flash Next guide asks for a ROCm 10 host driver; the other guides name no version. |
 | **Two cards** | Flash Next runs on two R9700 with tensor parallel 2. We tested it with both cards at PCIe 4.0 x16. PCIe 3.0 and x8/x8 slot splits are untested: on one x8/x8 board the two cards do not start together yet ([issue 33](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/33), open). |
 | **Containers** | Docker with access to `/dev/kfd` and `/dev/dri`. ComfyUI launchers also require Docker Compose. |
@@ -368,6 +376,7 @@ Free disk space for the first start (image sizes as Docker stores them, unpacked
 | Qwen3.8 27B | about 103 GB with the 3-bit weights: the r8 image (68.1 GB), the target (23.4 GB), the draft model (2.1 GB) and the 3-bit weights (9.6 GB) |
 | Qwen3.8 Flash Next | 116 GB (3-bit) or 133 GB (4-bit) of weights, plus the image: 41 GB for the 3-bit torch modes, 56 GB for the 4-bit and the other native modes, 70 GB for the 3-bit `--fn-worker native` |
 | Inkling 2 Mini | 21.2 GB of weights and draft model and the image (a 23 GB download, 67 GB on disk); 9.6 GB more for the 3-bit image's expert files |
+| DeepSeek V4.1 Flash | 400 GB of weights, plus the image |
 
 The compile and runtime caches the launchers write come on top.
 
@@ -398,6 +407,7 @@ These models provide an OpenAI-compatible API through vLLM.
 | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Chat, coding, tools and image input on a single R9700; 3-bit or 4-bit weights with our drafter, up to 499,712 tokens per request | [Results](models/Qwen4-35B-A3B/README.md#speed) |
 | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md) | Chat and coding on a single R9700; accuracy, speed and long-conversation profiles | [Results](models/Qwen3.8-MXFP4-DFlash2/README.md#benchmarks) |
 | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md) | Chat and coding on two R9700s; 3-bit or 4-bit, with optional image input on supported 4-bit profiles | [Results](models/Qwen3.8-Flash-Next/BENCHMARKS.md) |
+| [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md) | Chat, coding and tools on two R9700s and a PC with a lot of RAM; 2-bit and 3-bit experts with the model's own draft layers, 65,600 tokens per request | [Results](models/DeepSeek-V4.1-Flash-1214/BENCHMARKS.md) |
 | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | Chat, coding, tools and image input on an R9700, 1,048,576 tokens per request, speculative decoding, an opt-in fast mode and a 3-bit image; the default image also runs on 16 GB RX 9070 XT and RX 9070 cards | [Results](models/Inkling-2-Mini/BENCHMARKS.md) |
 | [MiniCPM5-2B](models/MiniCPM5-2B/README.md) | Lightweight chat, coding and tools | [Results](models/MiniCPM5-2B/BENCHMARKS.md) |
 | [Qwen3.8 NEO CODER MAX 27B](models/Qwen3.8-NEO-CODER-MAX/README.md) | Coding and visual chat | [Results](models/Qwen3.8-NEO-CODER-MAX/BENCHMARKS.md) |
