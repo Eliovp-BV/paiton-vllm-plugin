@@ -118,7 +118,23 @@
   "reasoning_start_str": " to=self<|message|>",
   "reasoning_end_str": "<|eom|>"
  },
- "vision": {},
+ "vision": {
+  "pictures": 8,
+  "host_ram_gib": 16,
+  "environment": {
+   "PAITON_GLIMMER_VISION": "native",
+   "VLLM_MEDIA_URL_ALLOW_REDIRECTS": "0"
+  },
+  "card_share": {
+   "3bit": "0.88",
+   "4bit": "0.88"
+  },
+  "weights_environment": {
+   "3bit": {
+    "PAITON_GLIMMER_VISION": "stock"
+   }
+  }
+ },
  "prompt_graph_sizes": [],
  "kv_modes": {
   "fp8": {

@@ -8,7 +8,7 @@
 # --listen 0.0.0.0 publishes it on every interface (then set --api-key).
 # --gpu N picks the N-th R9700 (0 = the first by PCI address); the card is found by its PCI ids, not a fixed name.
 set -euo pipefail
-IMAGE=${PAITON_GLIMMER_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1}
+IMAGE=${PAITON_GLIMMER_IMAGE:-ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1}
 KEY=() GPU=0 CACHE=${HOME}/paiton-models/muse-glimmer-1.5-30b PORT=8000 LISTEN=127.0.0.1 DRY=0 ARGS=() MOUNTS=()
 while (($#)); do
   case $1 in

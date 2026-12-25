@@ -3,7 +3,7 @@
 [meta-models/Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) on one AMD Radeon AI PRO R9700
 (32 GB), served by vLLM 0.33 on ROCm 10 with the Paiton plugin and our own HIP kernels. It is regular vLLM with a plugin.
 There are two sets of weights in this release, one with 3 bits and one with 4 bits, and one image runs both. A drafter is on by default: Meta's own DFlash2
-model for this checkpoint, quantised to 4 bits by us. The model reads text here; pictures follow in a later version.
+model for this checkpoint, quantised to 4 bits by us. It reads text, and pictures when you start it with `--vision` ([Pictures](#pictures)).
 
 The server starts with the 3-bit set. It is faster and leaves more room for long chats. The 4-bit set (`--weights 4bit`) is closer to Meta's 16-bit model: KL
 0.032 against 0.055 for the 3-bit set, where 0 would be the same model ([Accuracy](#accuracy)).
@@ -12,20 +12,18 @@ The server starts with the 3-bit set. It is faster and leaves more room for long
 |---|---|---|
 | Weighted decode, 1 request (BetterBench, short prompts), with / without thinking, tok/s | 210.3 / 261.2 | 183.6 / 217.6 |
 | Decode behind a prompt of 128K / 256K / 512K tokens, 1 request, tok/s | 118 / 87 / 68 | 98 / 75 / 65 |
-| Total, 1 / 2 / 4 / 8 requests at once, short prompts, tok/s | 198.6 / 333.0 / 504.5 / 702.0 | 161.7 / 292.8 / 459.7 / 649.9 |
-| Prompt reading, 6.1K / 24K / 64K tokens, tok/s | 3,437¹ / 3,287 / 2,890 | 3,473 / 3,332 / 2,931 |
-| First token, 1.7K-token prompt, s | 0.50¹ | 0.48 |
+| Total, 1 / 2 / 4 / 8 requests at once, short prompts, tok/s | 198.6 / 333.0 / 504.5 / 702.0 | 161.7 / 297.1 / 459.7 / 649.9 |
+| Prompt reading, 6.1K / 24K / 64K tokens, tok/s | 3,466 / 3,287 / 2,890 | 3,473 / 3,332 / 2,931 |
+| First token, 1.7K-token prompt, s | 0.50 | 0.48 |
 | KV cache, tokens | 1,512,052 | 1,178,071 |
 | KL to the 16-bit model (0 = the same) | 0.055 | 0.032 |
 | Context per request, tokens | 262,144 | 262,144 |
 
-¹ Measured on the build before this image, with the same weights.
-
-All numbers: one server on one R9700 (32 GB, 300 W), the image named under [Quick start](#quick-start) unless a section says otherwise. The speeds with short prompts, except the values marked ¹, and the size of the KV cache were measured on this image itself. The answer tests, the KL, the memory tests, the JSON tests, the start times and the long prompts come from earlier builds of it, with the same weights. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
+All numbers: one server on one R9700 (32 GB, 300 W), the image named under [Quick start](#quick-start) unless a section says otherwise. The answer tests, the KL, the memory tests without pictures, the text speeds and the long prompts come from earlier builds of this image, with the same weights. The KV cache sizes with pictures were measured on this image itself, and so were the 3-bit set's memory use and first-token times with pictures. The same for the 4-bit set, and the 1,000 picture questions, were measured shortly before, with the same picture code and libraries in the build before this one. After that, the part that opens picture files was repaired and the form of drafting for prompts with pictures was changed. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
 [How we measured](#how-we-measured) has the method.
 
 [Quick start](#quick-start) · [Requirements](#requirements) · [Use the server](#use-the-server) ·
-[The date in the prompt](#the-date-in-the-prompt) · [Speed](#speed) · [Context and KV cache](#context-and-kv-cache) ·
+[Pictures](#pictures) · [The date in the prompt](#the-date-in-the-prompt) · [Speed](#speed) · [Context and KV cache](#context-and-kv-cache) ·
 [Accuracy](#accuracy) · [Options](#options) · [Known issues](#known-issues) · [Licence](#licence-and-usage-policy)
 
 ## Quick start
@@ -44,12 +42,12 @@ bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh --weights 4bit
 
 The first start downloads one set of weights and the drafter, 18.2 GB for the 3-bit set or 21.1 GB for the 4-bit set, into
 `~/paiton-models/muse-glimmer-1.5-30b` and checks every file against its checksum. The other set is downloaded only when you start it. The first start after the
-download also compiles the model's graphs and takes about 177 s on our test machine (4-bit: 187 s). Later starts reuse the
-files and the graphs and take about 86 s (4-bit: 88 s). A new image version, the other set or another `--kv` format compiles once again. The server is ready when it prints
+download also compiles the model's graphs and takes about 3 minutes on our test machine, with either set. Later starts reuse the
+files and the graphs and take about 90 s. A new image version, the other set, `--vision` and another `--kv` format each compile once more, which takes about 3 minutes. An update downloads no weights again. The server is ready when it prints
 `Paiton Muse-Glimmer-1.5-30B: ready on port 8000`. With `--port`, that line still says 8000, the port inside the container. The server answers on this machine only
 (127.0.0.1); for other machines add `--listen 0.0.0.0 --api-key KEY`.
 
-Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1` (`sha256:1ded49fc9a05141c5b517c253c418772d9e3c6f1ed239ebc69ca2a3753da4874`). Weights:
+Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1` (`sha256:863723cc0c4d5024912ef399b1dd460117c11af24c9c54a09b1147f9e9ea82db`). Weights:
 [3-bit](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W3A8-Paiton-RDNA4), [4-bit](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W4A8-Paiton-RDNA4), [drafter](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-DFlash2-W4A8-Paiton-RDNA4).
 
 ## Requirements
@@ -57,9 +55,9 @@ Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20
 - One AMD Radeon AI PRO R9700 (32 GB). The launcher finds it by its PCI id and refuses other cards. The sizes in this guide are
   for a card that no other program uses. If your desktop runs on the same card, read [the section below](#if-your-desktop-runs-on-this-card).
 - Linux with Docker and the amdgpu driver (tested with Linux 6.17 and amdgpu 7.1.3).
-- Host RAM: the server uses about 4 GiB while it runs, with either set.
-- Disk: 18.2 GB for the 3-bit set and the drafter, or 21.1 GB for the 4-bit set and the drafter (3.8 GB of either are the picture part, which this
-  version does not use yet). The image takes about 53.5 GB, the compile cache 0.15 GB for each set.
+- Host RAM: the server uses about 4 GiB while it runs, with either set. With `--vision` have 16 GiB free ([Memory](#memory)).
+- Disk: 18.2 GB for the 3-bit set and the drafter, or 21.1 GB for the 4-bit set and the drafter (3.8 GB of either are the picture part, which only
+  `--vision` uses). The image takes about 53.5 GB, the compile cache 0.15 GB for each set.
 
 ### If your desktop runs on this card
 
@@ -74,7 +72,9 @@ We measured this with a test program that held card memory while the server star
 | 3 GB | about 1,357,000 tokens, at least 0.6 GiB | about 1,023,000 tokens, at least 0.6 GiB |
 | 12.2 GB | does not start | does not start |
 
-The server needs at least 21 GiB of free card memory. With less it stops after a second and says how much is free and how much it needs. A little above that limit the usual context may no longer fit. The server then starts with a
+With `--vision` and 1.5 GB taken by another program the KV cache was as large as on an empty card, and at least 0.7 GiB of card memory stayed free with the 3-bit set and 1.5 GiB with the 4-bit set.
+
+The server needs at least 21 GiB of free card memory, or 25 GiB with `--vision`. With less it stops after a second and says how much is free and how much it needs. A little above that limit the usual context may no longer fit. The server then starts with a
 shorter one and prints the limit, and a longer prompt gets an error (HTTP 400). We tested that last part without a card only.
 
 ## Use the server
@@ -92,7 +92,7 @@ curl http://localhost:8000/v1/chat/completions -H 'Content-Type: application/jso
 
 The model always thinks before it answers. `reasoning_effort` sets how long: `low`, `medium`, `high` or `xhigh`. The
 default is `xhigh`, as in Meta's release, and a reply can then use thousands of tokens before its first visible word. Give
-such requests a large `max_tokens`, or use `low` for short questions. Any other value is refused. The thinking text comes
+such requests a large `max_tokens`, or use `low` for short questions. Any other value is refused. At the default, with 4,096 tokens, the answer was missing in 7 to 21 of 60 replies to one simple picture question ([Pictures](#pictures)). The thinking text comes
 back in its own field of the reply.
 
 Requests from other machines need `--listen 0.0.0.0 --api-key KEY`. Clients then send the key as `Authorization: Bearer KEY`; which routes need it is
@@ -108,20 +108,21 @@ Schemas are enforced with xgrammar. Give strings and nested lists a maximum leng
 the JSON is then cut off. Conditions (`if`, `then`, `else`) are accepted, but not enforced. A schema with `uniqueItems`, `multipleOf`, a `pattern`
 together with a length limit, `propertyNames` together with `properties`, or an unknown `format` gets an error (HTTP 400) that names the problem.
 
-The model can also run on inside a schema: it writes spaces or line breaks between two parts of the JSON until the token limit, and the JSON is then incomplete. Name the fields in the prompt, set `max_tokens`, and treat
-`finish_reason` `length` as an error. We tested this with a prompt that is hard on purpose. It asks for one example of "the requested object" and never says what the object is. Answers that ran to a limit of 900 tokens:
+A schema fixes the form of an answer, not its sense: the model can still put a useless value into a valid field.
 
-| Schemas | Requests per set | 16-bit model | 3-bit | 4-bit |
+Between two parts of the JSON the server allows at most 32 spaces and line breaks in a row, enough for a pretty-printed answer. Without that limit the model now and then writes nothing else until it runs out of tokens, and the JSON is then
+incomplete. Meta's 16-bit weights do this too (35 of 940 in an earlier test). We tested the limit with 940 requests per set and a prompt that is hard on purpose: it asks for one example of "the requested object" and never says what the object is. Answers cut off at 900 tokens:
+
+| 940 requests, 12 schemas | 3-bit, without the limit | 3-bit, with it | 4-bit, without the limit | 4-bit, with it |
 |---|---|---|---|---|
-| One object with one free text field, `name` (`$defs` and `$ref`) | 445 | 21 (4.7 %) | 27 (6.1 %) | 44 (9.9 %) |
-| 11 other schemas | 495 | 14 (2.8 %) | 2 (0.4 %) | 17 (3.4 %) |
+| Cut off at 900 tokens | 45 | 4 | 55 | 15 |
+| Complete, but with a useless value in it | 1 | 3 | 7 | 9 |
 
-Taken together, the 4-bit set ran on more often than the 16-bit model (61 against 35 of 940, p 0.0085). For the 3-bit set we found no difference (29 of 940, p 0.53). These shares belong to our test and say nothing about ordinary use.
-With a prompt that names the thing it should invent, 2 of 300 answers ran on with each of our two sets, at a limit of 3,000 tokens; we did not run the 16-bit model there. Schemas without a natural end, such as an e-mail address without a
-maximum length, ran on much more often: 34, 24 and 36 of 54 answers (16-bit, 3-bit, 4-bit).
+All four runs sent the same requests on the same day. An earlier test without the limit, which stood in this guide before, had 29 (3-bit) and 61 (4-bit) of 940 cut off; the difference is within chance (p 0.08 and 0.63). Every complete answer fitted
+its schema. Of the 19 answers that are still cut, 18 run on inside a string without a `maxLength`, and one keeps adding fields to an object that allows any number of them. So give strings a maximum length, name the fields in the prompt, set `max_tokens`, and
+treat `finish_reason` `length` as an error. These shares belong to our test and say nothing about ordinary use.
 
-All the numbers above come from an AMD Instinct MI355X with vLLM's reference kernels, a schema fix of ours and no drafter. `reasoning_effort` was low in the table's requests, 260 of the 940 ran at temperature 0 and 680 at 1.0. On the R9700 server, with the drafter,
-we sent each set a fifth as many requests of the same mix. 10 of 188 answers ran on with the 3-bit set and 12 of 188 with the 4-bit set, which fits the table (p 0.10 and 0.57).
+The numbers come from an AMD Instinct MI355X with vLLM's reference kernels and no drafter. `reasoning_effort` was low, 260 of the 940 requests ran at temperature 0 and 680 at 1.0.
 
 ### Streaming and cut answers
 
@@ -147,7 +148,8 @@ A request over one of these limits gets an error (HTTP 400) and does not reach t
 | `bad_words` | 128 entries and 1,024 tokens in total |
 | conversations in `/v1/chat/completions/batch`, prompts in `/v1/completions` | 1,024 |
 | a chat template, or the tokenizer options `tokenize`, `padding`, `max_length`, `tokenizer_kwargs`, `return_dict` and `return_tensors`, in `chat_template_kwargs` | not accepted |
-| pictures, video, audio, `mm_processor_kwargs`, `media_io_kwargs` | not accepted |
+| pictures | 8 with `--vision` ([Pictures](#pictures)), otherwise not accepted |
+| video, audio, `mm_processor_kwargs`, `media_io_kwargs` | not accepted |
 | `min_p`, `logit_bias` | not accepted while the drafter is on; a server started `--without drafter` takes them, `logit_bias` with up to 1,024 entries |
 
 With `--api-key`, a request without the key gets an error (HTTP 401) on `/tokenize`, `/detokenize` and `/invocations` too, unlike plain vLLM.
@@ -157,6 +159,154 @@ Pages that only read stay open without the key: `/health`, `/ping`, `/metrics`, 
 A web page from another address cannot call the API from the browser, because the server sends no CORS headers. The routes for splitting
 a server over several machines (`/inference/v1/generate`, render and derender) are off. These limits come from vLLM 0.33 and from later vLLM security fixes
 that we added to the image.
+
+## Pictures
+
+With `--vision` the server reads pictures as well as text:
+
+```bash
+bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh --vision
+```
+
+It is off by default, because the picture part of the model takes card memory that a text server uses for its KV cache. There is nothing more to download: the picture part is in both weight sets.
+`--vision` works together with `--weights 4bit`, `--kv bf16` and the other options. The first start with it compiles graphs of its own.
+
+Which version to use: this one replaces the version of 24 December. Without `--vision` our tests found no difference between the two: the 112 comparison texts are the same, token for token, an engine step takes as long, and the KV cache has the same size. With `--vision` the KV cache is smaller ([Memory](#memory)), and text requests stay as fast while no request with a picture is running.
+
+A prompt with a picture is slower in both parts. Reading: a picture of 1792 x 1792 took 2.66 s to the first token with the 3-bit set and 2.36 s with the 4-bit set, a text of about the same length 1.21 s and 1.20 s. Answering: a prompt with pictures gets a simpler form of drafting. With the 4-bit set and 8 requests at once we measured about 465 tok/s in total for a question about a picture, and about 597 tok/s for the same question with the picture described in one sentence. One request alone, with a picture and long thinking, ran at 103 to 110 tok/s with the 3-bit set and at 91 to 93 tok/s with the 4-bit set (six replies each).
+
+Pictures go inside the request, in the OpenAI format, as base64 data. This sends `screen.png` from the current folder:
+
+```bash
+{ printf '{"model": "glimmer", "reasoning_effort": "low", "max_tokens": 4096, "messages": [{"role": "user", "content": [
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,'
+  base64 -w0 screen.png
+  printf '"}}, {"type": "text", "text": "What does this screen show?"}]}]}'
+} | curl -s http://localhost:8000/v1/chat/completions -H 'Content-Type: application/json' -d @-
+```
+
+The picture goes through a pipe here because a shell refuses arguments of more than 128 KB, and most screenshots are larger than that. The same in Python, without extra packages, for one picture and for two:
+
+```python
+import base64, json, mimetypes, urllib.request
+
+def picture(path):
+    kind = mimetypes.guess_type(path)[0] or "image/png"
+    data = base64.b64encode(open(path, "rb").read()).decode()
+    return {"type": "image_url", "image_url": {"url": f"data:{kind};base64,{data}"}}
+
+def ask(question, *paths):
+    content = [picture(p) for p in paths] + [{"type": "text", "text": question}]
+    body = {"model": "glimmer", "reasoning_effort": "low", "max_tokens": 4096, "messages": [{"role": "user", "content": content}]}
+    request = urllib.request.Request("http://localhost:8000/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(request))["choices"][0]["message"]["content"]
+
+print(ask("What does this screen show?", "screen.png"))
+print(ask("What is different in the second picture?", "before.png", "after.png"))
+```
+
+Both examples set `reasoning_effort` to `low`. The model thinks before it answers, and with the default, `xhigh`, and `max_tokens` 4096 the answer was missing in 7 to 21 of 60 replies to one simple picture question: the tokens ran out while the model was still thinking.
+`finish_reason` is then `length` (`stop_reason` `max_tokens` on `/v1/messages`). Set `reasoning_effort` lower or `max_tokens` higher; we have not measured how many tokens are enough at `xhigh`.
+
+The question was to read a four-digit number from a picture, asked 60 times each.
+On an MI355X, without a drafter, the answer was missing in 17 replies with the 16-bit model and in 21 with the 4-bit set, on the R9700 in 11 with the 3-bit set and in 7 with the 4-bit set.
+On this one question the 4-bit set thought about 15 % shorter on the R9700 than the same weights in plain vLLM. A change of the picture that nobody can see moves the length in plain vLLM by up to 30 %, so this question can't tell us why.
+At `low`, none of the 4,000 picture questions we asked each set on an MI355X reached a limit of 2,048 tokens. These were short questions; an open one can take longer.
+
+With `--api-key`, add the header `Authorization: Bearer KEY` to both.
+
+### Formats, sizes and tokens
+
+PNG, JPEG, WebP, GIF, BMP and TIFF work. HEIC, the format iPhones save by default, does not: send a JPEG. Of an animated GIF or WebP the server reads the first frame, and a photo is turned the way its EXIF mark says. Transparent parts become white,
+so white writing on a transparent picture disappears. A grey picture with 16 bits a pixel is scaled to 8 bits by its own darkest and brightest value.
+
+A picture costs one token for every 28 x 28 pixels and at most 4,096 tokens. Up to about 3.2 million pixels (1792 x 1792) it is read at nearly its own size, with each side rounded to a multiple of 28.
+A larger one is scaled down first, so small print in a 4K screenshot can become unreadable. Cut out the part you are asking about and send that.
+
+| Picture | Tokens | First token, 3-bit, s | First token, 4-bit, s |
+|---|---|---|---|
+| 448 x 448 | 256 | 0.21 | 0.20 |
+| 896 x 896 | 1,024 | 0.60 | 0.56 |
+| 1920 x 1080 | 2,691 | 1.67 | 1.50 |
+| 1792 x 1792 | 4,096 | 2.66 | 2.36 |
+| 3840 x 2160, scaled to 2380 x 1344 | 4,080 | not measured | not measured |
+
+One request with one picture on an idle server, nothing in the prefix cache, medians of 5 requests.
+The test pictures were plain ones that decode at once, so the times leave out the decoding of a large photo. On the processor of another machine that took about 8 to 30 ms for a photo of 1792 x 1792 and 40 to 120 ms for 12 megapixels.
+
+A prompt can hold up to 8 pictures, 32,768 tokens at most. The server reads them one after the other, so the wait grows with their number: eight of the largest took 21 s with the 3-bit set and 20 s with the 4-bit set, until an answer of 32 tokens was complete (one request each). Pictures of a conversation that is still in the prefix cache are not read again.
+
+Answers to a prompt with pictures use a simpler form of drafting than text answers and so come out more slowly ([numbers](#pictures)). That holds for every turn of a chat as long as a picture is in it. A text request that
+runs at the same time as one with a picture comes out more slowly too; we have not measured by how much.
+
+In a chat the pictures of earlier turns count too, because a chat program sends the whole conversation again each time. The message with the ninth picture is refused with `At most 8 image(s) may be provided in one prompt.`, and so is every message
+after it. Start a new chat then, or delete older messages with pictures from this one.
+
+### Memory
+
+| | 3-bit | 4-bit |
+|---|---|---|
+| KV cache with `--vision`, tokens | 932,282 | 595,295 |
+| KV cache without it, tokens | 1,512,052 | 1,178,071 |
+
+The context per request stays 262,144 tokens. The server needs at least 25 GiB of free card memory to start with `--vision`, 4 GiB more than without. Host RAM: about 4 to 4.5 GiB on a fresh server, about 6 to 9 GiB after many pictures, and up to
+15.7 GiB in our hardest test, where 16 requests with 8 of the largest pictures each came in at once. The launcher warns when less than 16 GiB is free.
+
+Text requests get the same answers on a server with `--vision` as on one without (48 of 48 test texts with each set, token for token, asked one at a time). They are as fast, too, with 1 and 8 requests (difference below 0.1 %), while no
+request with a picture is running. With the 3-bit set we measured this before that set got vLLM's picture code; a text step uses no picture code.
+
+### Web addresses and other refusals
+
+The server opens no web addresses and no local files that a request names: such an address could lead into your own network. To allow it for certain hosts, name them at the start:
+`--vision --picture-hosts images.example.com`, several with commas between them. The server then fetches pictures from exactly these hosts and follows no redirects. It doesn't check where such a name leads, so name only hosts whose DNS
+entries you trust.
+
+A refused request gets an error (HTTP 400), and other requests go on:
+
+| What was sent | The message begins with |
+|---|---|
+| 9 pictures or more, those of earlier turns included | `At most 8 image(s) may be provided in one prompt.` |
+| a picture, to a server started without `--vision` | `At most 0 image(s) may be provided in one prompt.` |
+| a web address | `This server does not open this web address: its host is not one of the allowed domains.` |
+| a local file (`file:`) | `Cannot load local files.` |
+| a broken file, or HEIC, AVIF, ICO, ICNS, EPS, PDF or SVG | `Failed to load image: this is not a picture the server can open.` |
+| a strip too long and narrow to be scaled to 4,096 tokens | `picture of 2 x 9368 patches (4684 tokens): this server takes at most 4096 tokens a picture` |
+| a video | `This server does not read videos` |
+| sound | `At most 0 audio(s) may be provided in one prompt.` |
+| `mm_processor_kwargs` or `media_io_kwargs` | `Per-request mm_processor_kwargs are disabled by default`, or the same with `media_io_kwargs` |
+| more than 178,956,970 pixels | `The picture is too large` |
+| data that is not base64 | `The data in the picture's data: URL is not base64.` |
+| a `data:` address that does not say `;base64` | `A data: URL has to hold base64 data and say so` |
+
+With `--picture-hosts` two cases get another code: a picture that the host does not have gets HTTP 422, and an address where nobody answers gets HTTP 500. A very slow host held a request for about half a minute to a minute in our tests before it was refused.
+
+The server doesn't read videos. This model needs a step for video frames that vLLM 0.33 doesn't have, and the answers would be wrong. Send single pictures of the video.
+
+### How well it reads them
+
+We asked 1,000 questions about pictures (600 from TextVQA and 400 from ChartQA), one run each at temperature 0 with `reasoning_effort` low:
+
+| 1,000 picture questions, right answers | 16-bit model | 3-bit | 4-bit |
+|---|---|---|---|
+| This server, on the R9700 | does not fit on this card | 779 | 780 |
+| The weights in reference kernels, on an MI355X | 777 | 768 | 784 |
+
+The 3-bit set reads pictures with vLLM's own code. In our test of 1,000 picture questions it had 779 right that way and 766 with our code (p 0.029), so we use vLLM's there. The 4-bit set reads them with our code: 780 right, 782 with vLLM's.
+In the second row all three ran with vLLM's code and without a drafter. Further runs there gave 774 and 781 for the 16-bit model, 761 for the 3-bit set and 779 for the 4-bit set. The 779 of the 3-bit set on the R9700 is the highest of its three runs with vLLM's picture code (779, 768 and 761), so please don't read it as better than the 16-bit model.
+When we asked the questions on the R9700, answers to prompts with pictures were still drafted in the same way as text answers.
+
+On the MI355X the 3-bit set was behind the 16-bit model on these 1,000 questions in every run, by 0.6 to 2.0 points. With 1,000 questions a difference of a point is hard to tell from chance.
+
+So we asked 3,000 other questions from the same two sources (2,298 from TextVQA and 702 from ChartQA), one run each on the MI355X, with vLLM's picture code and without a drafter:
+
+| 3,000 other picture questions, right answers | 16-bit model | 3-bit | 4-bit |
+|---|---|---|---|
+| The weights in reference kernels, on an MI355X | 2,318 (77.3 %) | 2,334 (77.8 %) | 2,347 (78.2 %) |
+
+Here neither set was behind the 16-bit model. The 95 % interval of the difference is -0.2 to +1.3 points for the 3-bit set and +0.2 to +1.7 points for the 4-bit set, so a loss of more than one point is unlikely with either. We don't conclude from this that our sets read pictures better than the original. Together with the 1,000 questions, asked again on the same servers, the 16-bit model had 3,099 of 4,000 right, the 3-bit set 3,095 and the 4-bit set 3,126.
+An emulation of our picture code, with the 3-bit weights on the same machine, had 2,341 of the 3,000 right. We found no difference to vLLM's code there (p 0.56).
+
+The picture part runs in 16 bits with both sets. No picture was used when we made the 3-bit and 4-bit weights. The questions are in English; we tested no other language.
 
 ## The date in the prompt
 
@@ -176,6 +326,8 @@ and the model is told an old date from the second day on. A client can do the sa
 keep one setting per conversation.
 
 ## Speed
+
+The text speeds were measured on the build before this image, muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1, with the same weights.
 
 ### Decode, one request, by prompt category
 
@@ -219,7 +371,7 @@ The drafter guesses best when the next words are predictable. At this model's ow
 | Requests | 3-bit, total tok/s | 4-bit, total tok/s | Drafts per request and step |
 |---|---|---|---|
 | 1 | 198.6 | 161.7 | 15 |
-| 2 | 333.0 | 292.8 | 15 |
+| 2 | 333.0 | 297.1 | 15 |
 | 4 | 504.5 | 459.7 | 15 |
 | 8 | 702.0 | 649.9 | 7 |
 
@@ -231,14 +383,12 @@ One request, nothing in the prefix cache.
 
 | Prompt tokens | 3-bit, prompt tok/s | 3-bit, first token, s | 4-bit, prompt tok/s | 4-bit, first token, s |
 |---|---|---|---|---|
-| 1.7K | 3,372¹ | 0.50¹ | 3,432 | 0.48 |
-| 6.1K | 3,437¹ | 1.76¹ | 3,473 | 1.74 |
+| 1.7K | 3,382 | 0.50 | 3,432 | 0.48 |
+| 6.1K | 3,466 | 1.76 | 3,473 | 1.74 |
 | 12K | 3,432 | 3.46 | 3,472 | 3.45 |
 | 24K | 3,287 | 7.27 | 3,332 | 7.15 |
-| 47K | 3,036¹ | 15.42¹ | 3,091 | 15.13 |
+| 47K | 3,046 | 15.37 | 3,091 | 15.13 |
 | 64K | 2,890 | 22.10 | 2,931 | 21.83 |
-
-¹ Measured on the build before this image, with the same weights.
 
 ### Long prompts
 
@@ -283,6 +433,7 @@ Both sets are lossy, in the places below. Everything else runs at the precision 
 | Output matrix | 5 bits | 8 bits | none |
 | Token embedding | 8 bits | 8 bits | none |
 | KV cache in the 13 full-length layers | 8 bits | 8 bits | `--kv bf16` turns it off |
+| Picture part | 16 bits | 16 bits | |
 
 All of it together, against the 16-bit model:
 
@@ -387,7 +538,7 @@ over to these files.
 
 - BetterBench 26.12.1.1, prompts not in the cache, medians after warm-ups, 2 rounds. Chat and math run as well but do not count in the
   weighted decode.
-- Several requests at once: 48 requests a round, all output tokens divided by the time. The totals are means of 2 or 3 rounds; 4-bit with 1 request is one round. `BENCHMARKS.md` lists each round.
+- Several requests at once: 48 requests a round, all output tokens divided by the time. The totals are means of 2 or 3 rounds; 4-bit with 1 request and 4-bit with 2 requests are one round each. `BENCHMARKS.md` lists each round.
 - Prompt speed and first token: the median of 5 prompts up to 24K tokens and of 3 at 47K and 64K. The server's own tokenizer counts the tokens, chat template
   included.
 - With thinking: `reasoning_effort` is xhigh, so most of the measured tokens are thinking text.
@@ -406,6 +557,8 @@ and the other options you may know from Qwen4-35B-A3B are not in this version.
 |---|---|---|
 | `--weights 3bit\|4bit` | `3bit` | which set of weights |
 | `--kv fp8\|bf16` | `fp8` | format of the KV cache in the 13 full-length layers |
+| `--vision` | off | read pictures too, up to 8 in a prompt; takes memory from the KV cache |
+| `--picture-hosts HOST[,HOST]` | none | with `--vision`: also open web addresses of pictures on these hosts |
 | `--max-model-len N` | 262144 | context limit per request; at most 524288 with `--kv fp8`, 262144 with `--kv bf16` |
 | `--max-num-seqs N` | 16 | requests served at once |
 | `--no-prefix-cache` | prefix cache on | read every prompt in full |
@@ -423,15 +576,17 @@ and the other options you may know from Qwen4-35B-A3B are not in this version.
 
 ## Known issues
 
-- Text only. Pictures follow in a later version; a request with a picture, a video or sound gets an error (HTTP 400).
+- No video and no sound: such a request gets an error (HTTP 400). Pictures need `--vision`.
+- With the default `reasoning_effort`, `xhigh`, the model can use up `max_tokens` while it is still thinking, and the answer is then missing. [Numbers and what to do](#pictures).
+- A prompt takes 8 pictures at most, and those of earlier turns count. A chat that has reached the limit goes on only without some of the old pictures ([why](#formats-sizes-and-tokens)).
 - Cached conversations are read again after midnight UTC ([why](#the-date-in-the-prompt)).
 - On an idle server a repeated request gives the same text at temperature 0, and with a seed also at other temperatures. When part of the prompt comes from the
   prefix cache, or other requests run at the same time, the rounding can differ, and the answer then often has other words.
 - With the drafter on, the server checks several tokens in one step and adds the same numbers in another order. At temperature 0 most longer answers therefore
   have other words than those of a server started `--without drafter`.
 - vLLM 0.33 refuses `min_p` and `logit_bias` with HTTP 400 while the drafter is on.
-- With a JSON schema (`response_format`) the model sometimes fills the answer with spaces or line breaks until the token limit, and the JSON is then incomplete. Meta's 16-bit weights do this too. In our test the 4-bit set did it more often than they did; for the 3-bit set we found no difference.
-  Name the fields in the prompt, set `max_tokens`, and treat `finish_reason` `length` as an error. The numbers stand under [JSON schemas](#json-schemas).
+- With a JSON schema (`response_format`) an answer can still run on inside a string until the token limit, and the JSON is then incomplete. Give strings a `maxLength`, and treat `finish_reason` `length` as an error
+  ([JSON schemas](#json-schemas)).
 - A streamed answer with broken or quoted tool-call markup can still look odd, as in vLLM 0.33 itself.
 
 ## Licence and usage policy

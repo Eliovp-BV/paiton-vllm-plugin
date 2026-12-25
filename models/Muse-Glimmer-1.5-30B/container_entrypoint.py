@@ -5,6 +5,7 @@ listed in --help; anything else is refused, because it was not measured. No vide
 sizes are for a card that no other program uses; with less free card memory the KV cache and the context get smaller.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -13,9 +14,11 @@ import shlex
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import time
+import zlib
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -299,7 +302,14 @@ def wait_health(port, proc):
             time.sleep(2)
 
 
-def warm_up(port, key, model, max_seqs, max_len):
+def grey_png(side=280):
+    """A small picture for the warm-up, as a data: URL (100 tokens)."""
+    chunk = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d))  # noqa: E731
+    return 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', side, side, 8, 0, 0, 0, 0))
+                                                       + chunk(b'IDAT', zlib.compress((b'\0' + b'\x80' * side) * side)) + chunk(b'IEND', b'')).decode()
+
+
+def warm_up(port, key, model, max_seqs, max_len, pictures=False):
     """Every request count the draft table knows, greedy and sampled, plus one prompt longer than a prefill chunk, so the
     first real requests do not wait for kernels that are prepared at their first use."""
     t0 = time.time()
@@ -315,6 +325,9 @@ def warm_up(port, key, model, max_seqs, max_len):
     for mode in modes:
         request(port, key, {**base, **mode, 'max_tokens': 16,
                             'messages': [{'role': 'user', 'content': text + 'Summarise this.'}]})
+        if pictures:
+            request(port, key, {**base, **mode, 'max_tokens': 16, 'messages': [{'role': 'user', 'content': [
+                {'type': 'image_url', 'image_url': {'url': grey_png()}}, {'type': 'text', 'text': 'What is this?'}]}]})
     print(f'{NAME}: warm-up {time.time() - t0:.0f} s', flush=True)
 
 
@@ -403,6 +416,8 @@ def main(argv=None, profile=None, locks=None):
         raise SystemExit('This build is not a release: no value yet for ' + ', '.join(unset))
 
     util = profile['arguments']['--gpu-memory-utilization']
+    if profile['vision'].get('card_share') and a.vision:   # a server with pictures holds a little more beside its share
+        util = profile['vision']['card_share'][a.weights]
     if a.dry_run:
         dirs = {k: v or Path(f'/models/{k}') for k, v in dirs.items()}
     else:
@@ -416,11 +431,11 @@ def main(argv=None, profile=None, locks=None):
         if a.download_only:
             print('Weights downloaded and checked.', flush=True)
             return 0
-        util, room = card_fit(check_gpu(), float(util), profile['card_gib_min'], profile['card']['graphs_gib'])
         tower = 4 if profile['vision'] and a.vision else 0
+        util, room = card_fit(check_gpu(), float(util), profile['card_gib_min'] + tower, profile['card']['graphs_gib'])
         if room and not own_length and not context_fits(profile, a.kv, room, a.max_model_len, tower):
             a.max_model_len = -1  # vLLM takes the longest context that fits, and the server says how long that is
-        have, wants = host_ram_gib(), profile['host_ram_gib']
+        have, wants = host_ram_gib(), profile['host_ram_gib'] if not tower else profile['vision'].get('host_ram_gib', profile['host_ram_gib'])
         if have is not None and have < wants:
             print(f'[paiton.ram] WARNING: {have:.1f} GiB of host RAM free, this server needs about {wants}', flush=True)
 
@@ -428,7 +443,8 @@ def main(argv=None, profile=None, locks=None):
     opts = {**profile['arguments'], **profile['kv_modes'][a.kv],
             '--gpu-memory-utilization': str(util), '--max-model-len': str(a.max_model_len), '--max-num-seqs': str(a.max_num_seqs)}
     if vision:
-        environment = {**environment, **profile['vision']['environment']}
+        # a weight set can have its own picture code: what the 3-bit weights were tested with is vLLM's
+        environment = {**environment, **profile['vision']['environment'], **profile['vision'].get('weights_environment', {}).get(a.weights, {})}
         del opts['--language-model-only']
         opts['--limit-mm-per-prompt'] = json.dumps({'image': profile['vision']['pictures']})
         # Do not tidy none.invalid away: without this option, or with an empty list, vLLM opens every address a request names, also inside
@@ -437,9 +453,8 @@ def main(argv=None, profile=None, locks=None):
     if not a.prefix_cache:
         del opts['--enable-prefix-caching'], opts['--prefix-cache-retention-interval']
         opts['--no-enable-prefix-caching'] = None
-    # The tree's table starts with 31 drafts. Not with pictures (no tree there), and not with one seat: vLLM would then capture no
-    # graph for the 15 drafts of a long context.
-    drafts = profile['drafts_chain'] if vision or a.max_num_seqs == 1 else profile['drafts']
+    # The tree's table may start with 31 drafts. Not with one seat: vLLM would then capture no graph for the 15 drafts of a long context.
+    drafts = profile['drafts_chain'] if a.max_num_seqs == 1 else profile['drafts']
     table = draft_table(drafts, a.max_num_seqs)
     if table:   # never less than 15: vLLM reserves that many rows and one more, and the drafter's block of 8 or 16 rows must not reach beyond them
         opts['--speculative-config'] = json.dumps({**profile['speculative_config'], 'model': str(dirs['draft']), 'num_speculative_tokens':
@@ -475,6 +490,9 @@ def main(argv=None, profile=None, locks=None):
 
     print(f"[paiton.weights] {a.weights}: {profile['weights'][a.weights]['label']}, {locks[a.weights]['repository']} at {locks[a.weights]['revision']}"
           + (f', from the folder {a.weights_dir}' if a.weights_dir else ''), flush=True)
+    if vision:
+        code = env.get('PAITON_GLIMMER_VISION', 'stock')
+        print(f"[paiton.pictures] {a.weights}: pictures are read by {'vLLM' if code == 'stock' else 'Paiton'}'s picture code (PAITON_GLIMMER_VISION={code})", flush=True)
     print(f'{NAME} release settings: ' + json.dumps({
         'weights': a.weights, 'kv': a.kv, 'max_model_len': a.max_model_len, 'max_num_seqs': a.max_num_seqs, 'drafts': table or 'off',
         'pictures': profile['vision']['pictures'] if vision else 'off', 'prefix_cache': a.prefix_cache, 'prompt_date': date or 'today (UTC)',
@@ -497,7 +515,7 @@ def main(argv=None, profile=None, locks=None):
     else:
         print(f'{NAME}: context limit: {length:,} tokens per request', flush=True)
     if not a.no_warm_up:
-        warm_up(a.port, a.api_key, profile['arguments']['--served-model-name'], a.max_num_seqs, length)
+        warm_up(a.port, a.api_key, profile['arguments']['--served-model-name'], a.max_num_seqs, length, pictures=vision)
     READY.write_text(str(a.port))
     print(f'{NAME}: ready on port {a.port}', flush=True)
     return proc.wait()

@@ -22,26 +22,25 @@ Docker launcher.
 
 ## New: Muse-Glimmer-1.5-30B
 
-Meta's Muse-Glimmer-1.5-30B now runs on one R9700, with 3-bit or 4-bit weights and a drafter. It thinks before it answers. The 3-bit set starts without a flag and
+Meta's Muse-Glimmer-1.5-30B now runs on one R9700, with 3-bit or 4-bit weights and a drafter. It thinks before it answers, and with `--vision` it reads pictures. The 3-bit set starts without a flag and
 decodes one request at 210.3 tok/s with thinking (BetterBench, weighted decode, short prompts); the 4-bit set decodes 183.6. 3-bit is faster and leaves more
 room for long chats, 4-bit is closer to the full model: KL 0.032 against 0.055. At the default thinking level both sets score a little lower than the 16-bit model
 ([QualityBench](models/Muse-Glimmer-1.5-30B/README.md#qualitybench)). A request can have up to 262,144 tokens of context; behind long
 prompts answers come more slowly ([Speed](models/Muse-Glimmer-1.5-30B/README.md#speed)).
 
 ```bash
-bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh
+bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh            # text
+bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh --vision   # text and pictures
 ```
 
 | One R9700, 300 W | 3-bit (default) | 4-bit (`--weights 4bit`) |
 | --- | --- | --- |
 | Weighted decode, 1 request (BetterBench, short prompts), with / without thinking, tok/s | 210.3 / 261.2 | 183.6 / 217.6 |
 | Total, 1 / 8 requests at once, short prompts, tok/s | 198.6 / 702.0 | 161.7 / 649.9 |
-| Prompt reading, 6.1K / 47K tokens, tok/s | 3,437¹ / 3,036¹ | 3,473 / 3,091 |
-| First token, 1.7K-token prompt, s | 0.50¹ | 0.48 |
+| Prompt reading, 6.1K / 47K tokens, tok/s | 3,466 / 3,046 | 3,473 / 3,091 |
+| First token, 1.7K-token prompt, s | 0.50 | 0.48 |
 | KL to the 16-bit model (0 = the same) | 0.055 | 0.032 |
 | Context per request, tokens | 262,144 | 262,144 |
-
-¹ Measured on the build before this image, with the same weights.
 
 [Model guide](models/Muse-Glimmer-1.5-30B/README.md) · [3-bit weights](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W4A8-Paiton-RDNA4) ·
@@ -216,7 +215,7 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
-| 1x R9700 | Agents, coding and long reasoning, text only | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | 210.3 tok/s on short prompts; up to 262,144 tokens per request |
+| 1x R9700 | Agents, coding and long reasoning; pictures with `--vision` | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | 210.3 tok/s on short prompts; up to 262,144 tokens per request |
 | 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 346.3 tok/s, 499,712 tokens per request |
 | 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 330.3 tok/s, 262,144 tokens per request |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
@@ -250,12 +249,16 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 24 December, DeepSeek-V4.1-Flash-1214 r1 on two R9700s (image deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1): a 763B-parameter
+**Latest release:** 25 December, Muse-Glimmer-1.5-30B with pictures on one R9700 (image muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1):
+started with `--vision` it reads up to 8 pictures in a prompt, with the 3-bit or the 4-bit weights. JSON answers no longer end in endless spaces.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1) · [Model guide](models/Muse-Glimmer-1.5-30B/README.md#pictures).
+
+Before that, on 24 December: DeepSeek-V4.1-Flash-1214 r1 on two R9700s (image deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1): a 763B-parameter
 model on two cards and a PC with 256 GB of RAM. It decodes at 77.3 tok/s (BetterBench weighted, greedy, one
 request) and answers a 16K-token prompt after 7.20 s.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1) · [Model guide](models/DeepSeek-V4.1-Flash-1214/README.md) · [Weights](https://huggingface.co/EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4).
 
-Before that, on 24 December: [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) r1 on one R9700.
+Earlier, on 24 December: [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) r1 on one R9700.
 
 Earlier, on 22 December: Qwen4-35B-A3B r2.6 (image qwen4-35b-a3b-rocm10-vllm029-20261222-r2.6): `--gpu 0,1` runs one server on two R9700s,
 20,106 tok/s prompt reading at the 8K depth and 486 tok/s weighted decode on the 3-bit weights. A start on one card is
@@ -403,7 +406,7 @@ These models provide an OpenAI-compatible API through vLLM.
 
 | Model and guide | Main use | Benchmarks |
 | --- | --- | --- |
-| [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | Text, tools and reasoning on a single R9700; 3-bit or 4-bit weights with Meta's drafter | [Results](models/Muse-Glimmer-1.5-30B/README.md#speed) |
+| [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | Text, pictures, tools and reasoning on a single R9700; 3-bit or 4-bit weights with Meta's drafter | [Results](models/Muse-Glimmer-1.5-30B/README.md#speed) |
 | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Chat, coding, tools and image input on a single R9700; 3-bit or 4-bit weights with our drafter, up to 499,712 tokens per request | [Results](models/Qwen4-35B-A3B/README.md#speed) |
 | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md) | Chat and coding on a single R9700; accuracy, speed and long-conversation profiles | [Results](models/Qwen3.8-MXFP4-DFlash2/README.md#benchmarks) |
 | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md) | Chat and coding on two R9700s; 3-bit or 4-bit, with optional image input on supported 4-bit profiles | [Results](models/Qwen3.8-Flash-Next/BENCHMARKS.md) |

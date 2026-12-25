@@ -2,8 +2,8 @@
 
 ## r1 (24 December 2026)
 
-The speeds of short prompts were measured on the image below, except the values marked ¹, in one run on 24 December 2026, 19:53 UTC. The long prompts were measured earlier on 24 December, on the build before it, with the same weights. All of it ran on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). One card served the 3-bit set and the
-other the 4-bit set; after half of the run they changed places with fresh servers. Eight parts were measured again later that evening, on the same image with fresh servers, because other programs ran on the test machine during the first try: the second round with thinking and without thinking of both sets, and one round each of 3-bit with 1 and 4 requests and 4-bit with 4 and 8 requests. For the same reason one round of 4-bit with 1 request was left out, and the three prompt lengths of the 3-bit set marked ¹ come from the build before. Each server started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
+The speeds of short prompts were measured on the image below, in one run on 24 December 2026, 19:53 UTC. The long prompts were measured earlier on 24 December, on the build before it, with the same weights. All of it ran on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). One card served the 3-bit set and the
+other the 4-bit set; after half of the run they changed places with fresh servers. Some parts were measured again later that evening, on the same image with fresh servers, because other programs ran on the test machine during the first try: the second round with thinking and without thinking of both sets, one round each of 3-bit with 1 and 4 requests and of 4-bit with 4 and 8 requests, and three prompt lengths of the 3-bit set (1.7K, 6.1K and 47K tokens). One round each of 4-bit with 1 and 2 requests was left out for the same reason. Each server started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
 
 - Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1` @ `sha256:1ded49fc9a05141c5b517c253c418772d9e3c6f1ed239ebc69ca2a3753da4874`
 - Benchmark: BetterBench 26.12.1.1, temperature 0.7, top-p 0.95, top-k 20. Every request has a unique beginning, so the prefix cache never helps. With thinking, `reasoning_effort` is xhigh.
@@ -35,26 +35,24 @@ Medians in tokens per second, 20 replies for each category and column. The weigh
 | Requests | 3-bit, tok/s | rounds | 4-bit, tok/s | rounds |
 |---|---|---|---|---|
 | 1 | 198.6 | 198.1, 199.0 | 161.7 | 161.7 |
-| 2 | 333.0 | 331.8, 334.2 | 292.8 | 288.5, 297.1 |
+| 2 | 333.0 | 331.8, 334.2 | 297.1 | 297.1 |
 | 4 | 504.5 | 489.2, 511.1, 513.1 | 459.7 | 473.8, 447.2, 458.1 |
 | 8 | 702.0 | 702.0, 712.7, 691.2 | 649.9 | 645.2, 632.1, 672.3 |
 
 ### Reading a prompt
 
-One request, nothing in the cache, medians of 5 prompts up to 24K tokens and of 3 above. Tokens are the server's own count.
+One request, nothing in the cache, medians of 5 prompts up to 24K tokens and of 3 above. Tokens are the server's own count, medians too: the two sets got different prompts of about the same length.
 
-| Prompt, tokens | 3-bit, tok/s | first token, s | 4-bit, tok/s | first token, s |
+| Prompt, tokens, 3-bit / 4-bit | 3-bit, tok/s | first token, s | 4-bit, tok/s | first token, s |
 |---|---|---|---|---|
-| 1,666 | 3,372¹ | 0.50¹ | 3,432 | 0.48 |
-| 6,068 | 3,437¹ | 1.76¹ | 3,473 | 1.74 |
-| 8,017 | 3,461 | 2.31 | 3,500 | 2.28 |
-| 11,900 | 3,432 | 3.46 | 3,472 | 3.45 |
-| 23,890 | 3,287 | 7.27 | 3,332 | 7.15 |
-| 31,918 | 3,201 | 9.97 | 3,246 | 9.87 |
-| 46,810 | 3,036¹ | 15.42¹ | 3,091 | 15.13 |
-| 63,875 | 2,890 | 22.10 | 2,931 | 21.83 |
-
-¹ Measured on the build before this image, with the same weights. Raw results: `3bit/previous-build-prompts.json`.
+| 1,681 / 1,661 | 3,382 | 0.50 | 3,432 | 0.48 |
+| 6,064 / 6,053 | 3,466 | 1.76 | 3,473 | 1.74 |
+| 8,017 / 7,979 | 3,461 | 2.31 | 3,500 | 2.28 |
+| 11,900 / 11,965 | 3,432 | 3.46 | 3,472 | 3.45 |
+| 23,890 / 23,823 | 3,287 | 7.27 | 3,332 | 7.15 |
+| 31,918 / 32,009 | 3,201 | 9.97 | 3,246 | 9.87 |
+| 46,825 / 46,761 | 3,046 | 15.37 | 3,091 | 15.13 |
+| 63,875 / 63,988 | 2,890 | 22.10 | 2,931 | 21.83 |
 
 ### Long prompts
 
@@ -73,7 +71,7 @@ Prompts that were read while a large copy of another job ran on the test machine
 
 ### Accuracy
 
-The speeds with short prompts, except the values marked ¹, and the size of the KV cache were measured on this image itself. The answer tests, the KL, the memory tests, the JSON tests, the start times and the long prompts come from earlier builds of it, with the same weights. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
+The speeds with short prompts and the size of the KV cache were measured on this image itself. The answer tests, the KL, the memory tests, the JSON tests, the start times and the long prompts come from earlier builds of it, with the same weights. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
 
 | | 16-bit model | 3-bit | 4-bit |
 |---|---|---|---|
@@ -84,3 +82,22 @@ The speeds with short prompts, except the values marked ¹, and the size of the 
 | Facts found in prompts of 115K to 119K tokens, of 40 | 40 | 40 | 40 |
 
 "Lost" and "won" count the answers that only the 16-bit model or only our set had right. QualityBench, the JSON tests and how all of this was measured are in the [model guide](README.md#accuracy).
+
+## Pictures (24 and 25 December 2026)
+
+Measured with `--vision` on the same two cards. The KV cache sizes with pictures were measured on this image itself, and so were the 3-bit set's memory use and first-token times with pictures. The same for the 4-bit set, and the 1,000 picture questions, were measured shortly before, with the same picture code and libraries in the build before this one. After that, the part that opens picture files was repaired and the form of drafting for prompts with pictures was changed.
+
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1` @ `sha256:863723cc0c4d5024912ef399b1dd460117c11af24c9c54a09b1147f9e9ea82db`
+- First token: one request with one picture on an idle server, nothing in the prefix cache, medians of 5 requests. The test pictures are plain ones that decode at once.
+- Raw results: [2026-12-25-pictures](benchmarks/2026-12-25-pictures/)
+
+| Picture | Tokens | 3-bit, first token, s | 4-bit, first token, s |
+|---|---|---|---|
+| 448 x 448 | 256 | 0.21 | 0.20 |
+| 896 x 896 | 1,024 | 0.60 | 0.56 |
+| 1920 x 1080 | 2,691 | 1.67 | 1.50 |
+| 1792 x 1792 | 4,096 | 2.66 | 2.36 |
+
+Answers to a prompt with a picture, 4-bit set, 8 requests at once, 60 requests: about 465 tok/s in total, and about 597 for the same question with the picture described in one sentence. One request alone with long thinking, six replies each: 103 to 110 tok/s with the 3-bit set, 91 to 93 with the 4-bit set.
+
+The KV cache holds 932,282 tokens with the 3-bit set and 595,295 with the 4-bit set. How the picture questions were asked and counted is in the [model guide](README.md#how-well-it-reads-them).
