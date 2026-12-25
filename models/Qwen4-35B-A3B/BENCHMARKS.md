@@ -1,5 +1,8 @@
 # Qwen4-35B-A3B benchmarks
 
+This page ends with r2.3. Later reports: [r2.4](../../docs/benchmarks/r2.4/README.md), [r2.4 QualityBench](../../docs/benchmarks/r2.4/qualitybench/README.md) and
+[r2.5](../../docs/benchmarks/r2.5/README.md). Up to r2.3 "no flags" meant the exact prompt path, which is `--exact-prefill` today.
+
 ## r2.3 (11 December 2026)
 
 All numbers in this section were measured on 11 December 2026 on the test machine's two AMD Radeon AI PRO R9700s at

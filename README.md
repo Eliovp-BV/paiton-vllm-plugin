@@ -76,11 +76,11 @@ Two low-refusal weight sets run in the same image (`--weights 3bit-lowrefusal`, 
 answer requests the original model refuses, including harmful ones; you are responsible for how you use them. See
 [Low-refusal weights](models/Qwen4-35B-A3B/README.md#low-refusal-weights).
 
-| One R9700, 300 W, r2.5 | 3-bit | 4-bit |
+| One R9700, 300 W | 3-bit | 4-bit |
 | --- | --- | --- |
 | Decode, 1 request, weighted (BetterBench) | 369 tok/s | 355 tok/s |
 | Total, 1 / 8 requests at once | 302 / 843 tok/s | 292 / 761 tok/s |
-| Prompt reading, 8K / 32K depth (5,905 / 23,560 tokens) | 14,007 / 14,273 tok/s | 14,087 / 14,172 tok/s |
+| Prompt reading, 8K / 32K depth (about 5,900 / 23,600 tokens) | 14,007 / 14,273 tok/s | 14,087 / 14,172 tok/s |
 | The same with `--exact-prefill` | 10,895 / 10,815 tok/s† | 10,850 / 10,776 tok/s† |
 | First token, 512-token depth | 63.2 ms | 65.3 ms |
 | Context per request | 499,712 tokens | 262,144 tokens |
@@ -93,8 +93,9 @@ answer requests the original model refuses, including harmful ones; you are resp
 | With `--kv-host auto`: KV cache | 2,192,889 tokens | 1,494,586 tokens |
 
 A start without flags runs the same settings and vLLM command as r2.4, so the rows without `--kv-host auto` are the
-r2.4 numbers. † Measured on the r2.4 release candidate. ‡ From the r2.5 test of no flags against `--kv-host auto` on the
-release candidate, where the start without flags measured 374 and 359 tok/s weighted decode: see
+r2.4 numbers. † Measured on the r2.4 release candidate. The KV cache sizes without `--kv-host auto` are from the r2.4 release candidate too; the
+released images hold more: 856,324 tokens (3-bit) and 559,441 (4-bit) at a start without flags in r2.6. ‡ From the r2.5 test of no flags against `--kv-host auto` on the
+release candidate, with a server on each card of the machine, where the start without flags measured 374 and 359 tok/s weighted decode: see
 [every row](models/Qwen4-35B-A3B/README.md#betterbench-no-flags-against---kv-host-auto) and the
 [BetterBench reports](docs/benchmarks/r2.5/README.md).
 
@@ -181,8 +182,8 @@ the 4-bit set 1.1 % slower than Engine B. With 4 requests at once the 4-bit set 
   median of 10 runs, combined with the default weights (code 30 %, reasoning 20 %, prose 15 %, json 15 %, file_edit
   10 %, summarization 10 %); chat and math run as well but do not count in it. Several requests at once: one pass of
   48 requests per level, total output tokens per second. Prompt reading: 2 warm-ups, then the median of 8, one
-  request; the 2K to 64K depths are 1,527 / 5,905 / 11,813 / 23,560 / 47,027 prompt tokens with this model's
-  tokenizer, and the 512 depth (first token) is 435 tokens.
+  request; the 2K to 64K depths are about 1,500 / 5,900 / 11,800 / 23,600 / 47,000 prompt tokens with this model's
+  tokenizer, and the 512 depth (first token) is about 430 tokens.
 - Proof: the BetterBench reports of our four runs, as BetterBench wrote them, with their raw results:
   [3-bit run 1](docs/benchmarks/r2.4/qwen4-35b-3bit-run1.html), [3-bit run 2](docs/benchmarks/r2.4/qwen4-35b-3bit-run2.html),
   [4-bit run 1](docs/benchmarks/r2.4/qwen4-35b-4bit-run1.html), [4-bit run 2](docs/benchmarks/r2.4/qwen4-35b-4bit-run2.html)
@@ -216,8 +217,8 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
 | 1x R9700 | Agents, coding and long reasoning; pictures with `--vision` | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | 210.3 tok/s on short prompts; 262,144 tokens per request by default |
-| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 346.3 tok/s, 499,712 tokens per request |
-| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 330.3 tok/s, 262,144 tokens per request |
+| 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 369 tok/s; 499,712 tokens per request, 1,046,528 with `--kv-host auto` |
+| 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 355 tok/s; 262,144 tokens per request, 1,046,528 with `--kv-host auto` |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |
 | 1x R9700 | Coding agents, long documents | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit, `--mode long-kv4` | 262K tokens per request, prefix caching, images with `--vision` |
 | 1x R9700 | The most accurate answers | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), MXFP4 | about 156 tok/s, 65K tokens per request |
@@ -411,7 +412,7 @@ These models provide an OpenAI-compatible API through vLLM.
 | Model and guide | Main use | Benchmarks |
 | --- | --- | --- |
 | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | Text, pictures, tools and reasoning on a single R9700; 3-bit or 4-bit weights with Meta's drafter | [Results](models/Muse-Glimmer-1.5-30B/README.md#speed) |
-| [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Chat, coding, tools and image input on a single R9700; 3-bit or 4-bit weights with our drafter, up to 499,712 tokens per request | [Results](models/Qwen4-35B-A3B/README.md#speed) |
+| [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Chat, coding, tools and image input on a single R9700; 3-bit or 4-bit weights with our drafter, up to 499,712 tokens per request, 1,046,528 with `--kv-host auto` | [Results](models/Qwen4-35B-A3B/README.md#head-to-head-on-one-r9700) |
 | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md) | Chat and coding on a single R9700; accuracy, speed and long-conversation profiles | [Results](models/Qwen3.8-MXFP4-DFlash2/README.md#benchmarks) |
 | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md) | Chat and coding on two R9700s; 3-bit or 4-bit, with optional image input on supported 4-bit profiles | [Results](models/Qwen3.8-Flash-Next/BENCHMARKS.md) |
 | [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md) | Chat, coding and tools on two R9700s and a PC with a lot of RAM; 2-bit and 3-bit experts with the model's own draft layers, 65,600 tokens per request | [Results](models/DeepSeek-V4.1-Flash-1214/BENCHMARKS.md) |

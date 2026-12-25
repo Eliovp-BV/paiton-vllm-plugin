@@ -5,6 +5,11 @@ The QualityBench v0.5.0 reports behind the
 QualityBench wrote them, for all four builds and for QualityBench's own comparison of each r2.4 build with each other
 engine. "View" opens a report in the browser; you can also download the `.html` file and open it (it works offline).
 The `.json` file with the same name is the results summary in QualityBench's `bench.qualitybench.v1` format.
+The files name version 0.4.0, because the program at the tag v0.5.0 still prints that number.
+
+We changed two fields in the files of the other two engines and in the four comparisons: `engine` and `precision` say
+"Engine A" or "Engine B" and "4-bit-class weights" in place of the engine's name, version and weight label. Everything
+else is as QualityBench wrote it.
 
 | Report | View | Files |
 |---|---|---|
