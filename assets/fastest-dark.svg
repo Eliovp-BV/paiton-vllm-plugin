@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="420" viewBox="0 0 900 420" role="img" aria-label="Bar chart, tokens per second on one Radeon AI PRO R9700. Qwen4-35B-A3B, one request: Paiton 369, best other engine 312; Qwen4-35B-A3B, eight requests at once, total: Paiton 843, best other engine 536; Qwen4-35B-A3B, reading a prompt of 23,600 tokens: Paiton 14,273, best other engine 13,010; Muse-Glimmer-1.5-30B, one request: Paiton 210, best other engine 160; Muse-Glimmer-1.5-30B, eight requests at once, total: Paiton 702, best other engine 448; Muse-Glimmer-1.5-30B, reading a prompt of 47,000 tokens: Paiton 3,046, best other engine 2,732">
+<g font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#f0efec">
+<text x="0" y="22" font-size="20" font-weight="700">Paiton against the best other engine</text>
+<text x="0" y="44" fill="#c3c2b7">Tokens per second on one Radeon AI PRO R9700. Each pair of bars has its own scale from zero.</text>
+<text x="0" y="76" font-size="16" font-weight="700">Qwen4-35B-A3B</text>
+<text x="0" y="94" font-size="12" fill="#c3c2b7">all engines measured by us on the same card</text>
+<path d="M0 103H425" stroke="#3b3a36"/>
+<text x="0" y="129" fill="#c3c2b7">One request</text>
+<path d="M0 137H271.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H0z" fill="#d95926"/>
+<text x="8" y="151.5" font-weight="700" fill="#0b0b0b">Paiton</text>
+<text x="283" y="151.5" font-weight="700">369</text>
+<path d="M0 159H228.5a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H0z" fill="#4b4a45"/>
+<text x="8" y="173.5" fill="#f0efec">Best other engine</text>
+<text x="240.5" y="173.5" fill="#c3c2b7">312</text>
+<text x="425" y="167" text-anchor="end" font-size="26" font-weight="800">+18 %</text>
+<text x="0" y="213" fill="#c3c2b7">Eight requests at once, total</text>
+<path d="M0 221H271.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H0z" fill="#d95926"/>
+<text x="8" y="235.5" font-weight="700" fill="#0b0b0b">Paiton</text>
+<text x="283" y="235.5" font-weight="700">843</text>
+<path d="M0 243H170.9a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H0z" fill="#4b4a45"/>
+<text x="8" y="257.5" fill="#f0efec">Best other engine</text>
+<text x="182.9" y="257.5" fill="#c3c2b7">536</text>
+<text x="425" y="251" text-anchor="end" font-size="26" font-weight="800">+57 %</text>
+<text x="0" y="297" fill="#c3c2b7">Reading a prompt of 23,600 tokens</text>
+<path d="M0 305H271.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H0z" fill="#d95926"/>
+<text x="8" y="319.5" font-weight="700" fill="#0b0b0b">Paiton</text>
+<text x="283" y="319.5" font-weight="700">14,273</text>
+<path d="M0 327H246.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H0z" fill="#4b4a45"/>
+<text x="8" y="341.5" fill="#f0efec">Best other engine</text>
+<text x="258.7" y="341.5" fill="#c3c2b7">13,010</text>
+<text x="425" y="335" text-anchor="end" font-size="26" font-weight="800">+10 %</text>
+<text x="475" y="76" font-size="16" font-weight="700">Muse-Glimmer-1.5-30B</text>
+<text x="475" y="94" font-size="12" fill="#c3c2b7">against the best results others published</text>
+<path d="M475 103H900" stroke="#3b3a36"/>
+<text x="475" y="129" fill="#c3c2b7">One request</text>
+<path d="M475 137H746.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H475z" fill="#d95926"/>
+<text x="483" y="151.5" font-weight="700" fill="#0b0b0b">Paiton</text>
+<text x="758" y="151.5" font-weight="700">210</text>
+<path d="M475 159H679.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H475z" fill="#4b4a45"/>
+<text x="483" y="173.5" fill="#f0efec">Best other engine</text>
+<text x="691.7" y="173.5" fill="#c3c2b7">160</text>
+<text x="900" y="167" text-anchor="end" font-size="26" font-weight="800">+32 %</text>
+<text x="475" y="213" fill="#c3c2b7">Eight requests at once, total</text>
+<path d="M475 221H746.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H475z" fill="#d95926"/>
+<text x="483" y="235.5" font-weight="700" fill="#0b0b0b">Paiton</text>
+<text x="758" y="235.5" font-weight="700">702</text>
+<path d="M475 243H646.5a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H475z" fill="#4b4a45"/>
+<text x="483" y="257.5" fill="#f0efec">Best other engine</text>
+<text x="658.5" y="257.5" fill="#c3c2b7">448</text>
+<text x="900" y="251" text-anchor="end" font-size="26" font-weight="800">+57 %</text>
+<text x="475" y="297" fill="#c3c2b7">Reading a prompt of 47,000 tokens</text>
+<path d="M475 305H746.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H475z" fill="#d95926"/>
+<text x="483" y="319.5" font-weight="700" fill="#0b0b0b">Paiton</text>
+<text x="758" y="319.5" font-weight="700">3,046</text>
+<path d="M475 327H717.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4H475z" fill="#4b4a45"/>
+<text x="483" y="341.5" fill="#f0efec">Best other engine</text>
+<text x="729.7" y="341.5" fill="#c3c2b7">2,732</text>
+<text x="900" y="335" text-anchor="end" font-size="26" font-weight="800">+11 %</text>
+<text x="0" y="392" font-size="11.5" fill="#c3c2b7">One request: weighted over code, reasoning, prose, JSON, edits and summaries. Paiton with its 3-bit weights, every other engine with its own.</text>
+<text x="0" y="408" font-size="11.5" fill="#c3c2b7">Qwen4: 13 and 14 December 2026. Muse-Glimmer: our run of 24 December; the others ran the same test on their own R9700, partly in another version.</text>
+</g></svg>
