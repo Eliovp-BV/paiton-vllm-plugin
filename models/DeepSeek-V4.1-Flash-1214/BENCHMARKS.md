@@ -1,8 +1,75 @@
 # DeepSeek-V4.1-Flash-1214 benchmarks
 
+## r2 (2026-12-25)
+
+r2 has the same weights and settings as r1. New are a check on the data the cards send each other and, on a PC with less RAM, which experts stay in RAM after a long prompt.
+Machine, prompts and method are those of r1 below.
+
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2` @ `sha256:a1da95ed9072928e511ecebf4e468ce7b22eaf68d49acad7aaf831490e735c3e`
+- With the shortcut for long prompts: `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2-long-prompt-shortcut` @ `sha256:3a0ece7c64b8c9bea262b39d512e5121117dd478845ba60597d2abd6f67f8581`
+
+Decode, BetterBench weighted, greedy, one request, finished images on fresh servers in mirrored order (r1, r2, r2, r1):
+
+| Image | Weighted tok/s (two servers) |
+|---|---|
+| r1 | 76.58 / 77.08 |
+| r2 | 76.15 / 77.28 |
+
+Time to the first token, in seconds. The text prompts are read for the first time on each server; the 11.8K and 23.5K rows are BetterBench
+prompts behind long text. r1 and r2 here are the engine libraries on fresh servers, in the order r1, r2, r2, r1, r2. The first r1 server
+isn't in the table. It ran twice, and both times the driver paused the cards, for 8.7 and 10.8 s in total. Later that day
+we measured both again in turn (r1, r2, r2, r1). r1's two servers of that round are in the table, r2's are not. Without the reads that the driver
+paused, r2 was 1.7 % slower than r1 at 63,863 tokens in that round, and within 0.8 % of r1 at the other lengths.
+r1's 24.00 s had a pause of 1.4 s in it.
+
+| Prompt | r1 (three servers) | r2 (three servers) | r2 with the shortcut (three servers) |
+|---|---|---|---|
+| 4,031 tokens | 5.16 / 3.55 / 2.80 | 2.80 / 2.80 / 5.40 | 5.40 / 2.79 / 2.80 |
+| about 11.8K tokens | 5.61 s (5.48-5.81) | 5.67 s (5.52-5.81) | 4.33 s (4.22-8.16) |
+| 16,104 tokens | 7.17 / 7.19 / 7.18 | 7.27 / 7.14 / 7.11 | 5.86 / 6.05 / 5.72 |
+| about 23.5K tokens | 9.03 s (8.82-9.28) | 9.05 s (8.82-9.23) | 7.58 s (7.45-8.58) |
+| 63,863 tokens | 22.39 / 24.00 / 22.52 | 22.49 / 22.50 / 22.57 | 21.12 / 20.91 / 20.72 |
+
+The times above 3 s at 4,031 tokens come from the driver, which paused the cards during that read: 2.4 and 1.1 s on two of r1's servers, 2.8 s on one of r2's servers, 2.8 s on one of the shortcut's servers. Without a pause r2 needs about 2.8 s for it. In r2's test the driver held up 9 of 198 prompt requests for more than 0.2 s, at most 3.9 s.
+The slowest reads with the shortcut had a pause of the cards by the driver in them: 3.9 s in the 8.16 s at 11.8K tokens, 1.1 s in the 8.58 s at 23.5K.
+
+We compared r1 and r2 directly at 63,863 tokens in two rounds that day, with five fresh servers of each version in all and two reads on each. r2 needed 23.43 s on
+average to the first token and r1 22.84 s. The driver had paused the cards for 0.72 s per read with r2 and 0.20 s with r1. That explains much of the difference,
+perhaps not all of it: in the few reads with a pause of 0.2 s or less, r2 needed 22.89 s (4 reads) and r1 22.55 s (7 reads).
+We can't say yet whether r2 gets more pauses than r1. One of the r2 servers was disturbed by other work on the machine; without it r2's average is 23.32 s.
+
+Answers: all 58 BetterBench answers and all eight answers to the prompts of 5 to 63,863 tokens were the same as r1's, token for token, on every
+server, with and without the shortcut (each against r1's own version).
+
+Less RAM, default image, on our second machine (two R9700S cards), servers limited to 96 and 128 GB against one with every expert in RAM: the same 58 BetterBench
+answers, and the same eight answers of 128 tokens with their log-probabilities. The same held at 96 GB for prompts of 64,500 tokens, with answers of up to 1,000 tokens, also with the slowed drive.
+The shortcut image at 96 GB against one with every expert in RAM: the same 29 BetterBench answers, the same seven answers after prompts of 6,700 to 64,500 tokens, and one more 64,500-token prompt with the same log-probabilities. These tests used r1's containers with r2's two libraries and its launcher.
+Later we ran the default image with 96, 128, 192 and 256 GB on our test machine, and all 35 answers we compared were the same at every size.
+
+### What to expect with your RAM
+
+| RAM in your PC | Decode, tok/s | First token, 4K prompt | 16K prompt | 64K prompt |
+|---|---|---|---|---|
+| 96 GB | 43.2 | 7.64 s | 14.42 s | 42.72 s |
+| 128 GB | 57.5 | 6.13 s | 12.60 s | 37.75 s |
+| 192 GB | 69.2 | 3.82 s | 9.16 s | 28.52 s |
+| 256 GB | 77.2 | 2.77 s | 7.50 s | 22.48 s |
+
+One server per size. Our test machine always had its 256 GB in 4 channels; we limited the server's memory to what `run-ds41.sh` sets when Linux reports that much RAM
+(`94g`, `125g` and `188g`; `228g` for 256 GB). A PC with fewer memory channels may be slower than the table. Each server answered the 29 BetterBench prompts once
+and then, after two other requests, read the three long prompts (4,031, 16,104 and 63,863 tokens) for the first time, once each.
+The 256 GB row is one server's single pass in this run; the decode table above is from two servers' second pass. With one run per size, a difference of about 3 % in decode can be chance.
+The 7.50 s for 16K with 256 GB include a driver pause of 0.29 s; the table above has 7.11 to 7.27 s.
+With less than 256 GB these are speeds shortly after a start. We haven't measured yet how fast a server is that has run for longer.
+The very first prompt after a start isn't in the table and is slower: one of 6,700 tokens took about 15 s with 96, 128 and 192 GB, and 4.5 s with 256 GB.
+The numbers come from our test machine: Threadripper 3960X (24 cores), DDR4-2666 in 4 channels (67.8 GB/s measured read).
+**Your drive matters.** With less than 256 GB the server reads experts from the drive while it works. Our test machine has a fast data-centre SSD
+(Samsung MZPLJ12T, PCIe 4.0 x8, up to 7.7 GB/s in our test). With 96 GB the server reads a lot from the drive: during the 317 s of the decode test it read about 1,000 GB, 3.3 GB/s on average.
+With a slower drive, expect lower speeds than ours, most of all with 96 GB. We haven't measured other drives.
+
 ## r1 (2026-12-24)
 
-Every number in this section comes from the test machine: two AMD Radeon AI PRO R9700 (32 GB) at 300 W, each on its
+Unless we say otherwise, the speeds in this section come from the test machine: two AMD Radeon AI PRO R9700 (32 GB) at 300 W, each on its
 own PCIe Gen4 x16 root port, AMD Ryzen Threadripper 3960X (24 cores), 256 GB DDR4-2666 in 4 channels, Ubuntu 24.04.5,
 kernel 6.17.0-1028-oem, IOMMU in identity mode. One server at a time, nothing else on the cards.
 
@@ -31,8 +98,8 @@ kernel 6.17.0-1028-oem, IOMMU in identity mode. One server at a time, nothing el
   build while we provoked such pauses, gave exactly the same results as without them.
 - Repeated servers: none in this release test.
 - Prompt reading: one request with the prompt and 16 output tokens; we take the time to the first. Cold: the first request
-  of that length on a fresh server, both servers given. Warm: the median of the requests after it (6 per server at 6.7K
-  tokens, 3 at 16K and 64K). tok/s = prompt tokens / time to first token.
+  of that length on a fresh server, both servers given. Warm: the median of the requests after it (rc89 B: 6 per server at 6.7K
+  tokens, 3 at 16K and 64K; release test: one). tok/s = prompt tokens / time to first token.
 - Accuracy: KL divergence from the original model's distribution (a BF16 run of the original weights), over 58 chat
   prompts and 119 long prompts. It is a sum of measurements, not one run of the finished image; the parts are under
   the accuracy table.
@@ -99,6 +166,8 @@ Two more lengths, on build163v (the build before this one, with the same greedy 
 
 ### Accuracy
 
+These tests ran on other machines, and all but AIME on earlier builds; the text below the table says which.
+
 | Test | Questions | Original, two passes | This release |
 |---|---|---|---|
 | HumanEval+ (code) | 164 | 89.6 / 90.2 % | 90.9 % |
@@ -126,6 +195,10 @@ It ran without the long-prompt shortcut.
 
 The KL is a sum of measurements, not one run of the finished image. The first part is the pack with its settings in a software model on another GPU (MI355X), including the skipped experts and the 8-bit inputs: chat 0.0726 (95 % interval 0.0628 to 0.0826), long 0.0867 (0.0762 to 0.0985). The second part is what sharing the prompt work between the two cards adds, measured with our engine: chat 0.0005 (-0.0001 to 0.0011) on the same 58 texts, long 0.00006 (-0.0003 to 0.0004) on 40 of the 119 texts. All long texts in these two parts have between 4,096 and 16,384 tokens, so for longer prompts we have no direct number for either part. The accuracy test, with questions of up to 64K tokens, ran with the prompt work shared between the cards. The intervals belong to the parts; we have none for the total.
 
+In prompts over 8,192 tokens, layers 21 to 39 compute only the last 8,192 tokens and read everything older from what the lower layers stored. That is the default, and the output isn't exactly the same as when every layer computes the whole prompt. The KL on long prompts was measured with all layers computed over the whole prompt, so it doesn't include this. On 20 texts of 8,196 to 8,254 tokens
+the model's first choice was the same with and without the cut at 1,278 of 1,300 positions, and the average KL between the two was 0.0020 (build163v, two R9700S cards).
+In these texts the cut leaves out only 4 to 62 tokens, so this doesn't show how large the difference is for much longer prompts.
+
 KL by pack:
 
 | Pack | Chat KL | Long KL |
@@ -139,5 +212,6 @@ KL by pack:
 |---|---|
 | Server ready after start | 285-320 s |
 | Host RAM locked for the expert tier | 179 GB |
-| Experts on the cards (card 0 / card 1) | 1,597 / 1,158 |
+| Experts that stay on the cards (card 0 / card 1) | 1,597 / 1,158 |
+| More experts on the cards, except while a prompt is read (card 0 / card 1) | 751 / 755 |
 

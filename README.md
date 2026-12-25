@@ -228,7 +228,7 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 | 2x R9700 | A larger model, fastest | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 3-bit | about 287 tok/s, 98K-token window; 128 GB+ of RAM |
 | 2x R9700 | A larger model, most accurate | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit | the 16-bit model's task scores, about 245 tok/s; 196 GB+ of RAM |
 | 2x R9700 | Coding agents | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md), 4-bit, `--prefix-caching` | 262K-token window; a repeated 200K-token prompt starts in under 1 s |
-| 2x R9700 | The largest model here, on a PC with 256 GB of RAM | [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md), 2-bit and 3-bit experts | 77.3 tok/s, 65,600 tokens per request, one request at a time; 400 GB of disk |
+| 2x R9700 | The largest model here, on a PC with 256 GB of RAM | [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md), 2-bit and 3-bit experts | 76.7 tok/s, 65,600 tokens per request, one request at a time; 400 GB of disk |
 | 1x R9700 | Images, video or 3D | [Image](#image-generation) · [Video](#video-generation) · [3D](#3d-generation) | see the pictures below |
 
 Speeds are for one request at a time; several requests at once add up to more (489 tok/s for eight requests on the 27B
@@ -249,11 +249,15 @@ workspace on a Linux host.
   </tr>
 </table>
 
-**Latest release:** 25 December, Muse-Glimmer-1.5-30B with pictures on one R9700 (image muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1):
+**Latest release:** 25 December, DeepSeek-V4.1-Flash-1214 r2 on two R9700s (image deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2): the two cards now check the data
+they send each other over PCIe, and in our tests PCs with less RAM gave the same answers as with every expert in RAM, only slower (default image tested with 96, 128 and 192 GB, shortcut image with 96 GB). The weights are the same as in r1.
+[Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2) · [Model guide](models/DeepSeek-V4.1-Flash-1214/README.md) · [Weights](https://huggingface.co/EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4).
+
+Before that, on 25 December: Muse-Glimmer-1.5-30B with pictures on one R9700 (image muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1):
 started with `--vision` it reads up to 8 pictures in a prompt, with the 3-bit or the 4-bit weights. JSON answers no longer end in endless spaces.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1) · [Model guide](models/Muse-Glimmer-1.5-30B/README.md#pictures).
 
-Before that, on 24 December: DeepSeek-V4.1-Flash-1214 r1 on two R9700s (image deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1): a 763B-parameter
+Earlier, on 24 December: DeepSeek-V4.1-Flash-1214 r1 on two R9700s (image deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1): a 763B-parameter
 model on two cards and a PC with 256 GB of RAM. It decodes at 77.3 tok/s (BetterBench weighted, greedy, one
 request) and answers a 16K-token prompt after 7.20 s.
 [Release notes](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/tag/deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261223-r1) · [Model guide](models/DeepSeek-V4.1-Flash-1214/README.md) · [Weights](https://huggingface.co/EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4).
