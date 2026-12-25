@@ -3,7 +3,9 @@
 ## r1 (24 December 2026)
 
 The speeds of short prompts were measured on the image below, in one run on 24 December 2026, 19:53 UTC. The long prompts were measured earlier on 24 December, on the build before it, with the same weights. All of it ran on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). One card served the 3-bit set and the
-other the 4-bit set; after half of the run they changed places with fresh servers. Some parts were measured again later that evening, on the same image with fresh servers, because other programs ran on the test machine during the first try: the second round with thinking and without thinking of both sets, one round each of 3-bit with 1 and 4 requests and of 4-bit with 4 and 8 requests, and three prompt lengths of the 3-bit set (1.7K, 6.1K and 47K tokens). One round each of 4-bit with 1 and 2 requests was left out for the same reason. Each server started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
+other the 4-bit set; after half of the run they changed places with fresh servers, but for reading a prompt: there each set stayed on one card. Some parts were measured again later that evening, on the same image with fresh servers, because other programs ran on the test machine during the first try: the second round with thinking and without thinking of both sets, one round each of 3-bit with 1 and 4 requests and of 4-bit with 4 and 8 requests, and three prompt lengths of the 3-bit set (1.7K, 6.1K and 47K tokens). One round each of 4-bit with 1 and 2 requests was left out for the same reason. Each server started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
+
+The speeds at [Meta's recommended sampling](#speeds-at-metas-recommended-sampling) are from a separate run on 25 December, with the image named there.
 
 - Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1` @ `sha256:1ded49fc9a05141c5b517c253c418772d9e3c6f1ed239ebc69ca2a3753da4874`
 - Benchmark: BetterBench 26.12.1.1, temperature 0.7, top-p 0.95, top-k 20. Every request has a unique beginning, so the prefix cache never helps. With thinking, `reasoning_effort` is xhigh.
@@ -27,6 +29,38 @@ Medians in tokens per second, 20 replies for each category and column. The weigh
 | **weighted decode** | **210.3** | **261.2** | **183.6** | **217.6** |
 | 95 % range | 197 to 232 | 228 to 278 | 173 to 196 | 194 to 227 |
 | each half alone | 212.7, 213.8 | 254.7, 254.3 | 182.7, 184.5 | 218.5, 212.4 |
+
+### Speeds at Meta's recommended sampling
+
+The table above and the one for several requests below use BetterBench's default sampling, temperature 0.7, top-p 0.95 and top-k 20. Without sampling settings in the request the server uses the ones Meta recommends: temperature 1.0, top-p 0.95, top-k 64. So we asked the same prompts at those settings.
+Image `muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1`, 25 December 2026, one R9700 at 300 W for each set, thinking on (`xhigh`), nothing in the prefix cache.
+
+| One request, weighted decode, tok/s (95 % range) | 3-bit | 4-bit |
+|---|---|---|
+| 1.0 / 0.95 / 64, two rounds | 196.0 (185 to 215) | 169.6 (156 to 180) |
+| 0.7 / 0.95 / 20, one round on the same servers | 210.5 (198 to 231) | 185.5 (173 to 200) |
+
+The engine needs the same time for a step at both settings, 25.50 ms with the 3-bit set and 30.25 ms with the 4-bit set. A step gives fewer tokens at 1.0: 4.65 in place of 4.90 with the 3-bit set, and 4.73 in place of 5.15 with the 4-bit set. The speeds are 7 and 9 % lower here, but the ranges overlap, so take that as a rough figure.
+
+| One request at 1.0 / 0.95 / 64, median of 20 replies, tok/s | 3-bit | 4-bit |
+|---|---|---|
+| code | 186.9 | 158.6 |
+| reasoning | 147.4 | 141.6 |
+| prose | 140.5 | 138.9 |
+| json | 228.1 | 192.3 |
+| file_edit | 257.6 | 212.0 |
+| summarization | 293.5 | 228.0 |
+| chat (no weight) | 207.3 | 201.3 |
+| math (no weight) | 230.3 | 196.7 |
+
+| Requests at once, 1.0 / 0.95 / 64, total tok/s | 3-bit, mean (rounds) | 4-bit, mean (rounds) |
+|---|---|---|
+| 1 | 177.9 (181.0, 174.8) | 158.3 (158.5, 158.1) |
+| 2 | 314.2 (315.5, 312.9) | 277.4 (275.9, 279.0) |
+| 4 | 473.9 (494.0, 453.8) | 442.1 (440.0, 444.1) |
+| 8 | 667.6 (660.9, 674.4) | 596.4 (599.0, 593.9) |
+
+Each round is 48 requests: all output tokens divided by the time. Raw results: [2026-12-25-default-sampling](benchmarks/2026-12-25-default-sampling/), one JSON file for each part, without the host name and the card listing.
 
 ### Several requests at once
 
@@ -99,5 +133,7 @@ Measured with `--vision` on the same two cards. The KV cache sizes with pictures
 | 1792 x 1792 | 4,096 | 2.66 | 2.36 |
 
 Answers to a prompt with a picture, 4-bit set, 8 requests at once, 60 requests: about 465 tok/s in total, and about 597 for the same question with the picture described in one sentence. One request alone with long thinking, six replies each: 103 to 110 tok/s with the 3-bit set, 91 to 93 with the 4-bit set.
+
+240 other picture questions, three replies each at the default settings with `max_tokens` 8192, 4-bit set on the R9700: 572 of 720 answers right with our picture code and 571 with vLLM's. The replies were about the same length (1.6 % shorter with ours, 95 % interval 4.8 % shorter to 1.7 % longer).
 
 The KV cache holds 932,282 tokens with the 3-bit set and 595,295 with the 4-bit set. How the picture questions were asked and counted is in the [model guide](README.md#how-well-it-reads-them).

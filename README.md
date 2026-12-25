@@ -25,7 +25,7 @@ Docker launcher.
 Meta's Muse-Glimmer-1.5-30B now runs on one R9700, with 3-bit or 4-bit weights and a drafter. It thinks before it answers, and with `--vision` it reads pictures. The 3-bit set starts without a flag and
 decodes one request at 210.3 tok/s with thinking (BetterBench, weighted decode, short prompts); the 4-bit set decodes 183.6. 3-bit is faster and leaves more
 room for long chats, 4-bit is closer to the full model: KL 0.032 against 0.055. At the default thinking level both sets score a little lower than the 16-bit model
-([QualityBench](models/Muse-Glimmer-1.5-30B/README.md#qualitybench)). A request can have up to 262,144 tokens of context; behind long
+([QualityBench](models/Muse-Glimmer-1.5-30B/README.md#qualitybench)). A request can have 262,144 tokens of context by default; behind long
 prompts answers come more slowly ([Speed](models/Muse-Glimmer-1.5-30B/README.md#speed)).
 
 ```bash
@@ -40,7 +40,7 @@ bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh --vision   # text and pictu
 | Prompt reading, 6.1K / 47K tokens, tok/s | 3,466 / 3,046 | 3,473 / 3,091 |
 | First token, 1.7K-token prompt, s | 0.50 | 0.48 |
 | KL to the 16-bit model (0 = the same) | 0.055 | 0.032 |
-| Context per request, tokens | 262,144 | 262,144 |
+| Context per request, tokens, by default | 262,144 | 262,144 |
 
 [Model guide](models/Muse-Glimmer-1.5-30B/README.md) · [3-bit weights](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W3A8-Paiton-RDNA4) ·
 [4-bit weights](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W4A8-Paiton-RDNA4) ·
@@ -215,7 +215,7 @@ and Paiton (113.5 tok/s) was 14 % faster than that.
 
 | You have | Your work | Run | What to expect |
 | --- | --- | --- | --- |
-| 1x R9700 | Agents, coding and long reasoning; pictures with `--vision` | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | 210.3 tok/s on short prompts; up to 262,144 tokens per request |
+| 1x R9700 | Agents, coding and long reasoning; pictures with `--vision` | [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | 210.3 tok/s on short prompts; 262,144 tokens per request by default |
 | 1x R9700 | Fast chat, coding and tools, long prompts | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 3-bit | 346.3 tok/s, 499,712 tokens per request |
 | 1x R9700 | Qwen4-35B-A3B, most accurate | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md), 4-bit, `--weights 4bit` | 330.3 tok/s, 262,144 tokens per request |
 | 1x R9700 | Fast chat and coding | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md), 3-bit | about 180 tok/s, 65K tokens per request |

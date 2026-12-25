@@ -17,9 +17,9 @@ The server starts with the 3-bit set. It is faster and leaves more room for long
 | First token, 1.7K-token prompt, s | 0.50 | 0.48 |
 | KV cache, tokens | 1,512,052 | 1,178,071 |
 | KL to the 16-bit model (0 = the same) | 0.055 | 0.032 |
-| Context per request, tokens | 262,144 | 262,144 |
+| Context per request, tokens, by default | 262,144 | 262,144 |
 
-All numbers: one server on one R9700 (32 GB, 300 W), the image named under [Quick start](#quick-start) unless a section says otherwise. The answer tests, the KL, the memory tests without pictures, the text speeds and the long prompts come from earlier builds of this image, with the same weights. The KV cache sizes with pictures were measured on this image itself, and so were the 3-bit set's memory use and first-token times with pictures. The same for the 4-bit set, and the 1,000 picture questions, were measured shortly before, with the same picture code and libraries in the build before this one. After that, the part that opens picture files was repaired and the form of drafting for prompts with pictures was changed. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
+All numbers: one server on one R9700 (32 GB, 300 W), the image named under [Quick start](#quick-start) unless a section says otherwise. The answer tests, the KL, the memory tests without pictures, the tables of text speeds and the long prompts come from earlier builds of this image, with the same weights. The speeds at temperature 1.0 and the speed comparisons at 0.7 were measured on this image itself. The KV cache sizes with pictures were measured on this image itself, and so were the 3-bit set's memory use and first-token times with pictures. The same for the 4-bit set, and the 1,000 picture questions, were measured shortly before, with the same picture code and libraries in the build before this one. After that, the part that opens picture files was repaired and the form of drafting for prompts with pictures was changed. With this build our 112 comparison texts came out the same, token for token: 48 for each weight set, and 16 sampled ones for the 4-bit set.
 [How we measured](#how-we-measured) has the method.
 
 [Quick start](#quick-start) · [Requirements](#requirements) · [Use the server](#use-the-server) ·
@@ -46,6 +46,8 @@ download also compiles the model's graphs and takes about 3 minutes on our test 
 files and the graphs and take about 90 s. A new image version, the other set, `--vision` and another `--kv` format each compile once more, which takes about 3 minutes. An update downloads no weights again. The server is ready when it prints
 `Paiton Muse-Glimmer-1.5-30B: ready on port 8000`. With `--port`, that line still says 8000, the port inside the container. The server answers on this machine only
 (127.0.0.1); for other machines add `--listen 0.0.0.0 --api-key KEY`.
+
+To update, stop the server with Ctrl-C, run `git pull` and start it again. From the version of 24 December this downloads about 3 MB and no weights.
 
 Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261225-r1.1` (`sha256:863723cc0c4d5024912ef399b1dd460117c11af24c9c54a09b1147f9e9ea82db`). Weights:
 [3-bit](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W3A8-Paiton-RDNA4), [4-bit](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-W4A8-Paiton-RDNA4), [drafter](https://huggingface.co/EliovpAI/Muse-Glimmer-1.5-30B-DFlash2-W4A8-Paiton-RDNA4).
@@ -122,12 +124,12 @@ All four runs sent the same requests on the same day. An earlier test without th
 its schema. Of the 19 answers that are still cut, 18 run on inside a string without a `maxLength`, and one keeps adding fields to an object that allows any number of them. So give strings a maximum length, name the fields in the prompt, set `max_tokens`, and
 treat `finish_reason` `length` as an error. These shares belong to our test and say nothing about ordinary use.
 
-The numbers come from an AMD Instinct MI355X with vLLM's reference kernels and no drafter. `reasoning_effort` was low, 260 of the 940 requests ran at temperature 0 and 680 at 1.0.
+The numbers come from an AMD Instinct MI355X in the plugin's reference kernels, without a drafter. `reasoning_effort` was low, 260 of the 940 requests ran at temperature 0 and 680 at 1.0.
 
 ### Streaming and cut answers
 
 Streaming a long answer costs no more per piece than a short one. vLLM 0.33 reads the whole reply again for every streamed piece: after 30,000 tokens of thinking
-that takes 22.6 ms a piece on one CPU core. This image reads only the new text, 0.04 ms. `--without native-streaming` brings vLLM's own way back.
+that takes 18.2 ms for a piece of 4 tokens on one CPU core. This image reads only the new text, 0.04 ms. `--without native-streaming` brings vLLM's own way back.
 
 A streamed answer has the same text as the answer in one piece, also when `max_tokens` cuts it. vLLM's own parser can lose text there: an answer in which the
 model writes no channel header arrives empty, and an answer that ends or is cut right after ` to`, ` t` or `<` arrives without those characters.
@@ -171,7 +173,7 @@ bash models/Muse-Glimmer-1.5-30B/run-muse-glimmer.sh --vision
 It is off by default, because the picture part of the model takes card memory that a text server uses for its KV cache. There is nothing more to download: the picture part is in both weight sets.
 `--vision` works together with `--weights 4bit`, `--kv bf16` and the other options. The first start with it compiles graphs of its own.
 
-Which version to use: this one replaces the version of 24 December. Without `--vision` our tests found no difference between the two: the 112 comparison texts are the same, token for token, an engine step takes as long, and the KV cache has the same size. With `--vision` the KV cache is smaller ([Memory](#memory)), and text requests stay as fast while no request with a picture is running.
+Which version to use: this one replaces the version of 24 December. Without `--vision` our tests found no difference between the two: the 112 comparison texts are the same, token for token, an engine step takes as long, and the KV cache has the same size. In a direct comparison at temperature 0.7 with the same prompts and seeds, the two versions wrote the same texts with each set, and their speeds with 1 and 8 requests were less than 0.1 % apart. With the 3-bit set the first token of prompts of 6.1K and 47K tokens came within 0.2 % of the same time; for the 4-bit set we have no valid comparison of long prompts yet. With `--vision` the KV cache is smaller ([Memory](#memory)), and text requests stay as fast while no request with a picture is running.
 
 A prompt with a picture is slower in both parts. Reading: a picture of 1792 x 1792 took 2.66 s to the first token with the 3-bit set and 2.36 s with the 4-bit set, a text of about the same length 1.21 s and 1.20 s. Answering: a prompt with pictures gets a simpler form of drafting. With the 4-bit set and 8 requests at once we measured about 465 tok/s in total for a question about a picture, and about 597 tok/s for the same question with the picture described in one sentence. One request alone, with a picture and long thinking, ran at 103 to 110 tok/s with the 3-bit set and at 91 to 93 tok/s with the 4-bit set (six replies each).
 
@@ -206,12 +208,12 @@ print(ask("What is different in the second picture?", "before.png", "after.png")
 ```
 
 Both examples set `reasoning_effort` to `low`. The model thinks before it answers, and with the default, `xhigh`, and `max_tokens` 4096 the answer was missing in 7 to 21 of 60 replies to one simple picture question: the tokens ran out while the model was still thinking.
-`finish_reason` is then `length` (`stop_reason` `max_tokens` on `/v1/messages`). Set `reasoning_effort` lower or `max_tokens` higher; we have not measured how many tokens are enough at `xhigh`.
+`finish_reason` is then `length` (`stop_reason` `max_tokens` on `/v1/messages`). Set `reasoning_effort` lower or `max_tokens` higher. How many tokens are enough at `xhigh` depends on the question; numbers for 240 short ones are below.
 
 The question was to read a four-digit number from a picture, asked 60 times each.
 On an MI355X, without a drafter, the answer was missing in 17 replies with the 16-bit model and in 21 with the 4-bit set, on the R9700 in 11 with the 3-bit set and in 7 with the 4-bit set.
-On this one question the 4-bit set thought about 15 % shorter on the R9700 than the same weights in plain vLLM. A change of the picture that nobody can see moves the length in plain vLLM by up to 30 %, so this question can't tell us why.
-At `low`, none of the 4,000 picture questions we asked each set on an MI355X reached a limit of 2,048 tokens. These were short questions; an open one can take longer.
+On this one question the 4-bit set thought about 15 % shorter on the R9700 than the same weights in the plugin's reference kernels on an MI355X. A change of the picture that nobody can see moves the length there by up to 30 %. So we asked 240 other picture questions three times each, at the default settings with `max_tokens` 8192, with our picture code and with vLLM's, both on the R9700 with the 4-bit weights. The replies were about the same length (1.6 % shorter with our code, 95 % interval 4.8 % shorter to 1.7 % longer), and 572 of 720 answers were right, against 571 with vLLM's. A small difference is not excluded. Of these 1,440 replies 39 were longer than 4,096 tokens, and 9 were cut at 8,192.
+At `low`, none of the 4,000 picture questions we asked each set on an MI355X, with the picture code of vLLM, reached a limit of 2,048 tokens. On the R9700 one of 1,000 did with the 4-bit set. These were short questions; an open one can take longer.
 
 With `--api-key`, add the header `Authorization: Bearer KEY` to both.
 
@@ -232,7 +234,7 @@ A larger one is scaled down first, so small print in a 4K screenshot can become 
 | 3840 x 2160, scaled to 2380 x 1344 | 4,080 | not measured | not measured |
 
 One request with one picture on an idle server, nothing in the prefix cache, medians of 5 requests.
-The test pictures were plain ones that decode at once, so the times leave out the decoding of a large photo. On the processor of another machine that took about 8 to 30 ms for a photo of 1792 x 1792 and 40 to 120 ms for 12 megapixels.
+The test pictures were plain ones that decode at once, so the times leave out the decoding of a large photo. On one core of another machine that took about 10 ms for a JPEG of 1792 x 1792, 26 ms for a WebP and 60 ms for a PNG, and about 40, 130 and 230 ms at 12 megapixels.
 
 A prompt can hold up to 8 pictures, 32,768 tokens at most. The server reads them one after the other, so the wait grows with their number: eight of the largest took 21 s with the 3-bit set and 20 s with the 4-bit set, until an answer of 32 tokens was complete (one request each). Pictures of a conversation that is still in the prefix cache are not read again.
 
@@ -250,10 +252,10 @@ after it. Start a new chat then, or delete older messages with pictures from thi
 | KV cache without it, tokens | 1,512,052 | 1,178,071 |
 
 The context per request stays 262,144 tokens. The server needs at least 25 GiB of free card memory to start with `--vision`, 4 GiB more than without. Host RAM: about 4 to 4.5 GiB on a fresh server, about 6 to 9 GiB after many pictures, and up to
-15.7 GiB in our hardest test, where 16 requests with 8 of the largest pictures each came in at once. The launcher warns when less than 16 GiB is free.
+15.7 GiB in our hardest test, where 16 requests with 8 of the largest pictures each came in at once, beside 4 text requests. The launcher warns when less than 16 GiB is free.
 
-Text requests get the same answers on a server with `--vision` as on one without (48 of 48 test texts with each set, token for token, asked one at a time). They are as fast, too, with 1 and 8 requests (difference below 0.1 %), while no
-request with a picture is running. With the 3-bit set we measured this before that set got vLLM's picture code; a text step uses no picture code.
+Text requests get the same answers on a server with `--vision` as on one without (48 of 48 test texts with each set, token for token, asked one at a time). They are as fast, too, with 1 and 8 requests, at temperature 0 and at 0.7 (difference below 0.1 % with both sets), and the first token of prompts of 6.1K and 47K tokens comes within 0.2 % of the same time, while no
+request with a picture is running. With the 3-bit set we measured the speeds at temperature 0 before that set got vLLM's picture code; a text step uses no picture code.
 
 ### Web addresses and other refusals
 
@@ -327,7 +329,7 @@ keep one setting per conversation.
 
 ## Speed
 
-The text speeds were measured on the build before this image, muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1, with the same weights.
+The text speeds were measured on the build before this image, muse-glimmer-1.5-30b-rocm10-vllm033-20261224-r1, with the same weights. The speeds at temperature 1.0, below the tables, were measured on this image itself.
 
 ### Decode, one request, by prompt category
 
@@ -364,7 +366,7 @@ top-p 0.95, top-k 20, which is BetterBench's default. The range is wide because 
 "No thinking" means that the benchmark opens the answer itself at the end of the prompt, so the model writes no thinking text.
 
 The drafter guesses best when the next words are predictable. At this model's own default, temperature 1.0, a step gave
-4 to 8 % fewer tokens than at 0.7 in our tests of the drafter with the 16-bit model.
+4 to 8 % fewer tokens than at 0.7 in our tests of the drafter with the 16-bit model. With this image, at the default settings (temperature 1.0, top-p 0.95, top-k 64), the weighted decode with thinking was 196.0 tok/s with the 3-bit set and 169.6 with the 4-bit set, against 210.5 and 185.5 at 0.7 / 0.95 / 20 in the same run. With 8 requests at once the total was 668 and 596 tok/s ([tables](BENCHMARKS.md#speeds-at-metas-recommended-sampling)).
 
 ### Several requests at once
 
@@ -393,7 +395,7 @@ One request, nothing in the prefix cache.
 ### Long prompts
 
 One request at a time. "From the cache" is the next turn of the same conversation: a short new question behind the same text.
-The long prompts were measured on the build before this image, with the same weights. Times are medians of 3 readings at 128K and 2 at 256K. At 512K the first token is the median of 3 readings with the 3-bit set and 2 with the 4-bit set; the times from the cache and the decode speeds are medians of 4. All with `reasoning_effort` low, temperature 0.7, top-p 0.95 and top-k 20.
+The long prompts were measured on the build before this image, with the same weights. Times are medians of 3 readings at 128K and 2 at 256K. At 512K the first token is the median of 3 readings with the 3-bit set and 2 with the 4-bit set; the times from the cache and the decode speeds are medians of 4. All with `reasoning_effort` low; the first tokens and the hidden facts at temperature 0, the decode speeds at temperature 0.7, top-p 0.95 and top-k 20.
 
 | Prompt tokens, set | First token, s | First token from the cache, s | Hidden facts found |
 |---|---|---|---|
@@ -539,7 +541,7 @@ over to these files.
 - BetterBench 26.12.1.1, prompts not in the cache, medians after warm-ups, 2 rounds. Chat and math run as well but do not count in the
   weighted decode.
 - Several requests at once: 48 requests a round, all output tokens divided by the time. The totals are means of 2 or 3 rounds; 4-bit with 1 request and 4-bit with 2 requests are one round each. `BENCHMARKS.md` lists each round.
-- Prompt speed and first token: the median of 5 prompts up to 24K tokens and of 3 at 47K and 64K. The server's own tokenizer counts the tokens, chat template
+- Prompt speed and first token: the median of 5 prompts up to 24K tokens and of 3 above that. The server's own tokenizer counts the tokens, chat template
   included.
 - With thinking: `reasoning_effort` is xhigh, so most of the measured tokens are thinking text.
 - In one of our earlier test runs both cards were slow for the first minutes, and we did not find the cause for certain. So we read the memory clock during every run
