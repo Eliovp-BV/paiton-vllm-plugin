@@ -1,5 +1,105 @@
 # DeepSeek-V4.1-Flash-1214 benchmarks
 
+## r3 (2026-12-28)
+
+r3 has the same weights as r1 and r2. It has faster kernels and starts on PCs with 64 GB of RAM. With 128 GB it uses the expert cache differently, which makes long prompts faster. Some faults in the server are repaired.
+The speeds below were measured on 27 December on the test machine described under [r1](#r1-2026-12-24), with two R9700s at 300 W.
+
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261228-r3` @ `sha256:5860dfb9457b76d6e32444f410a83730ad1e7ec1da63c914eaf79134b091319e`
+- With the shortcut for long prompts: `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261228-r3-long-prompt-shortcut` @ `sha256:b6a77fb8bfd20af2b75a4db6b65c8570f759a4bc7f42a3f3c30c09c16a52a27b`
+
+Decode, BetterBench weighted, greedy, one request, finished images on fresh servers in mirrored order (r2, r3, r3, r2). Each server answers the 29 prompts twice, and the second pass counts:
+
+| Image | Weighted tok/s (two servers) |
+|---|---|
+| r2 | 77.42 / 77.46 |
+| r3 | 80.54 / 81.21 (mean 80.9) |
+
+### Time to the first token
+
+In seconds, first read of each text on each server. The case reports are generated texts built from one sentence pattern in which only names, drugs and numbers change. The documentation is that of Node.js 22, the source code is Python 3.12's standard library.
+The 11.8K and 23.5K rows are BetterBench prompts behind long text: median and range of 16 reads on two servers.
+The servers for case reports and BetterBench prompts ran in the order r2, r3, r3, r2 with the engine libraries of both versions; those for documentation and source code were the finished images.
+
+| Prompt | r2 (two servers) | r3 (two servers) |
+|---|---|---|
+| Case reports, 4,031 tokens | 2.83 / 4.62 | 2.79 / 4.86 |
+| BetterBench, about 11.8K tokens | 5.70 (5.50-5.84) | 5.71 (5.61-5.94) |
+| Case reports, 16,104 tokens | 7.15 / 7.19 | 7.11 / 7.33 |
+| BetterBench, about 23.5K tokens | 9.05 (8.87-9.19) | 9.12 (8.94-9.37) |
+| Case reports, 63,863 tokens | 25.58 / 26.68 | 22.87 / 22.61 |
+| Documentation, 4,028 tokens | 3.37 / 3.31 | 3.29 / 3.31 |
+| Documentation, 16,028 tokens | 8.09 / 8.03 | 8.14 / 7.95 |
+| Documentation, 62,028 tokens | 24.37 / 24.68 | 24.79 / 24.56 |
+| Source code, 4,028 tokens | 3.31 / 3.31 | 3.40 / 3.31 |
+| Source code, 16,028 tokens | 8.30 / 8.15 | 8.30 / 8.21 |
+| Source code, 62,028 tokens | 24.96 / 25.01 | 25.40 / 24.83 |
+
+We haven't measured r3 with the shortcut for long prompts on this machine yet. The full release test ran only on the default image. With the shortcut we tested r3's engine on a second machine, where it gave the same answers as r2's, and the finished image only in short tests on the cards. r2's times with it are [below](#r2-2026-12-25).
+In r3's release test the driver held up 3 of 90 prompt requests for more than 0.2 s, at most 2.3 s. Read a second time on the same servers, without a pause, the 4,031 tokens took 2.75 s. The driver also held up r2 in 3 of the first reads of case reports: 63,863 tokens, 3.3 s; 4,031 tokens, 1.8 s; 63,863 tokens, 4.1 s. So the table above makes r2 look slower there than it is.
+
+Without the reads that a driver pause of more than 0.2 s held up, and with the second reads included, r3 against r2 (a minus sign means that r3 is faster):
+
+| Prompt | r2 | r3 | Difference |
+|---|---|---|---|
+| Case reports, 4,031 tokens | 2.73 s | 2.75 s | +0.6 % |
+| BetterBench, about 11.8K tokens | 5.69 s | 5.73 s | +0.7 % |
+| Case reports, 16,104 tokens | 7.17 s | 7.22 s | +0.7 % |
+| BetterBench, about 23.5K tokens | 9.04 s | 9.14 s | +1.1 % |
+| Case reports, 63,863 tokens | 22.41 s | 22.46 s | +0.2 % |
+| Documentation, 4,028 tokens | 3.28 s | 3.26 s | -0.6 % |
+| Documentation, 16,028 tokens | 8.00 s | 7.99 s | -0.1 % |
+| Documentation, 62,028 tokens | 24.56 s | 24.55 s | 0.0 % |
+| Source code, 4,028 tokens | 3.28 s | 3.30 s | +0.8 % |
+| Source code, 16,028 tokens | 8.14 s | 8.19 s | +0.5 % |
+| Source code, 62,028 tokens | 24.78 s | 24.92 s | +0.6 % |
+
+### r3 by RAM size
+
+| RAM in your PC | Decode, tok/s | Documentation, 16K | Documentation, 62K | Case reports, 64K | Measured with |
+|---|---|---|---|---|---|
+| 64 GB | 32.3 | 26.82 s | 79.39 s | 50.25 s | r3's image, one server |
+| 96 GB | 44.3 | 22.72 s | 65.48 s | 42.73 s | r3's image, one server |
+| 128 GB | 62.1 | 19.75 s | 39.61 s | 30.14 s | before the image was built, two servers |
+| 192 GB | 75.6 | 12.64 s | 38.37 s | 29.58 s | before the image was built, two servers |
+| 256 GB | 84.1 | 8.04 s | 24.67 s | 22.74 s | r3's image, two servers; case reports: r3's engine library, two servers |
+
+The time columns are the seconds to the first token. All servers ran on our 256 GB test machine on 27 December. We limited their memory to what Linux reports on a smaller PC
+(62, 94, 125 and 188 GB; 228 GB for the full size). We haven't tested a real PC with less RAM: there the desktop and other programs share the memory, so close the big ones. Fewer memory channels can make it slower too.
+For 128 and 192 GB we used r3's engine library and the settings r3 picks at that size, inside r2's image. We haven't run r3's finished image at these two sizes.
+With 192 GB r3 still uses the cache as r2 did. That is why very long prompts are hardly faster there than with 128 GB.
+Decode is each server's first pass over the 29 BetterBench prompts. r3's main decode number is the second pass, so the 256 GB row differs a little. Where two servers ran, the table has their mean. With one server per size, a difference of about 3 % in decode can be chance.
+Every long prompt was read for the first time on its server. The very first prompt after a start isn't in the table: one of 6,700 tokens took 15.4 s with 64 GB, 11.6 s with 96 GB and 5.6 s with 256 GB.
+These are speeds shortly after a start; we haven't measured them after hours of work.
+
+The kind of text matters: the case reports follow one sentence pattern and need fewer different experts than documentation or source code, so they are read faster.
+**Your drive matters.** With less than 256 GB the server reads experts from the drive while it works. Our test machine has a fast data-centre SSD
+(Samsung MZPLJ12T, PCIe 4.0 x8, 7.6 GB/s in our test). While it answered the 29 prompts of the decode test, the server read 1,028 GB from it with 96 GB of RAM and 1,899 GB with 64 GB, at 3.3 and 4.5 GB/s on average.
+These are reads, not writes. With a slower drive, expect lower speeds than ours, most of all with 64 and 96 GB. We haven't measured other drives.
+
+Decode in the second pass was 46.3 tok/s with 96 GB and 31.7 with 64 GB. More prompt times with r3's image, one server per size:
+
+| Prompt | 96 GB | 64 GB |
+|---|---|---|
+| Case reports, 4,031 / 16,104 / 63,863 tokens | 7.76 / 14.37 / 42.73 s | 9.34 / 17.25 / 50.25 s |
+| Documentation, 4,028 / 16,028 / 62,028 tokens | 12.45 / 22.72 / 65.48 s | 14.82 / 26.82 / 79.39 s |
+| Source code, 4,028 / 16,028 / 62,028 tokens | 12.18 / 23.00 / 66.34 s | 15.03 / 27.19 / 79.91 s |
+
+With 128 GB we compared both ways to use the expert cache on fresh servers in mirrored order, two of each, before the image was built. r2 keeps the experts that decoding uses in RAM while it reads a long prompt. r3 doesn't do that at this size.
+
+| 128 GB of RAM | r3's choice | As in r2 |
+|---|---|---|
+| Documentation, 62,028 tokens | 39.67 / 39.55 s | 58.36 / 58.24 s |
+| Case reports, 63,863 tokens | 29.94 / 30.33 s | 43.86 / 41.73 s |
+| Documentation, 16,028 tokens | 19.77 / 19.73 s | 19.69 / 19.57 s |
+| Decode, first BetterBench pass | 62.17 / 62.07 tok/s | 60.10 / 59.91 tok/s |
+
+### Same answers
+
+At temperature 0, r3 gave the same answers as r1 on all 58 BetterBench requests and on the eight test requests of 5 to 63,863 prompt tokens, token for token, on every server. On 12 more long texts and on the log-probabilities of 4 others it matched r2.
+That is why the accuracy results under r1 carry over. We didn't repeat them for r3.
+With less RAM the answers stayed the same too: 70 answers with 64 GB as with 96 GB, and 46 with 128 GB as with 192 GB on the test machine. On our second machine (two R9700S cards), 45 answers with 62, 96, 125 and 128 GB matched those of a server with every expert in RAM (the 128 GB server still used the cache as r2 does), and with the shortcut the same held at 62 and 96 GB.
+
 ## r2 (2026-12-25)
 
 r2 has the same weights and settings as r1. New are a check on the data the cards send each other and, on a PC with less RAM, which experts stay in RAM after a long prompt.
@@ -46,7 +146,7 @@ answers, and the same eight answers of 128 tokens with their log-probabilities. 
 The shortcut image at 96 GB against one with every expert in RAM: the same 29 BetterBench answers, the same seven answers after prompts of 6,700 to 64,500 tokens, and one more 64,500-token prompt with the same log-probabilities. These tests used r1's containers with r2's two libraries and its launcher.
 Later we ran the default image with 96, 128, 192 and 256 GB on our test machine, and all 35 answers we compared were the same at every size.
 
-### What to expect with your RAM
+### r2 by RAM size
 
 | RAM in your PC | Decode, tok/s | First token, 4K prompt | 16K prompt | 64K prompt |
 |---|---|---|---|---|
@@ -94,7 +194,7 @@ kernel 6.17.0-1028-oem, IOMMU in identity mode. One server at a time, nothing el
 - Pauses: the driver sometimes pauses the cards. In the test of this release 9 of 99 prompt requests were held up like that for more than 0.2 s, 3 of them for more than a second, at most 2.7 s. Over five test runs that day, on two builds and in two configurations, it was 31 of 452; in one earlier run it was 18 of 174, at most 5.2 s. Most of this happens soon after a start. Over 23 server starts, the pauses in the first five minutes added up to 2.8 s on a typical start, and to between 0.1 and 10.2 s in all, whether or not a request was running. Six servers ran for 9 to 14 minutes: after the first five minutes, five of them had no pause of 0.05 s or more, and one had a single pause of 0.12 s. We don't know how it is after hours.
   We haven't proven the cause yet. Single requests are never left out because of a pause; a whole server is, if our
   check of the host stops it (next point).
-  On another machine with two R9700S cards we also tested the exchange between the cards: eight whole requests, run on the released
+  On another machine with two R9700S cards we also tested the exchange between the cards: eight whole requests, run on r1's
   build while we provoked such pauses, gave exactly the same results as without them.
 - Repeated servers: none in this release test.
 - Prompt reading: one request with the prompt and 16 output tokens; we take the time to the first. Cold: the first request
@@ -108,7 +208,7 @@ kernel 6.17.0-1028-oem, IOMMU in identity mode. One server at a time, nothing el
 ### Decode
 
 rc89, rc90 and rc91 are earlier test runs with other expert packs, not the release pack. The
-release test has the release pack and the released engine.
+release test has the release pack and r1's engine.
 
 | Run | Date (UTC) | Engine build | Settings | Weighted tok/s (two servers) | ms per step | Tokens per step | Note |
 |---|---|---|---|---|---|---|---|
@@ -122,7 +222,7 @@ release test has the release pack and the released engine.
 
 Median decode per category in the release test (tok/s, two servers): chat 67.0 / 65.4, code 81.7 / 81.2, file_edit 95.6 / 94.8, json 83.2 / 81.8, math 100.7 / 101.7, prose 65.0 / 64.7, reasoning 65.9 / 65.9, summarization 80.6 / 80.9.
 
-The second server in the release test ran the finished image, the first one the same library outside it. Both gave the same answers on all 58 requests (full texts compared) and the same text on a 6.7K-token prompt read twice. The image you download is that image with one changed file, which handles tool calls. A server started from it gave the same 58 answers again.
+The second server in the release test ran the finished image, the first one the same library outside it. Both gave the same answers on all 58 requests (full texts compared) and the same text on a 6.7K-token prompt read twice. r1's public image is that image with one changed file, which handles tool calls. A server started from it gave the same 58 answers again.
 
 Coding, 23 Dec, on build163v (the build before this one, with the same greedy answers): the 164 HumanEval tasks, one pass on one fresh
 server, temperature 0, without thinking. The answers came at 105.4 tok/s overall; the median task had 108.2 tok/s (62-133). One
@@ -189,7 +289,7 @@ AIME 2025 (competition math, with thinking) isn't in the table because its answe
 ran once, not twice. With 30 problems, four tries each, the original got 119 of 120 right and this release 115. Averaged per
 problem that is 3.3 points less (95 % interval: 7.4 less to 0.7 more). The interval includes 0, but 30 problems are too few to
 rule out a loss of a few points. The release also thinks longer: 814 more tokens per answer on average (95 % interval: 287 to
-1,341), about 19 %, so you wait longer for an answer. This ran on the released build on two R9700S cards.
+1,341), about 19 %, so you wait longer for an answer. This ran on r1's build on two R9700S cards.
 On each side the scorer marked one right answer as wrong because of how it was written; read by hand it is 116 against 120.
 It ran without the long-prompt shortcut.
 

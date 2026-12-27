@@ -111,7 +111,7 @@ Qwen3.8 27B and Flash Next.
 | **Two R9700s** | | | |
 | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md#two-r9700s---gpu-01) with `--gpu 0,1` | The same model on both cards | 486 tok/s (3-bit) | 499,712 (3-bit), 262,144 (4-bit) |
 | [Qwen3.8 Flash Next](models/Qwen3.8-Flash-Next/README.md) with `--fn-worker native` | A larger model for chat, coding and agents | [287 tok/s](models/Qwen3.8-Flash-Next/BENCHMARKS.md) (3-bit), 245 (4-bit, more accurate) | 98,304; 262K with `--prefix-caching` |
-| [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md) | The largest model here; text only, one request at a time | [77 tok/s](models/DeepSeek-V4.1-Flash-1214/BENCHMARKS.md) | 65,600 |
+| [DeepSeek V4.1 Flash](models/DeepSeek-V4.1-Flash-1214/README.md) | The largest model here; text only, one request at a time | [81 tok/s](models/DeepSeek-V4.1-Flash-1214/BENCHMARKS.md) | 65,600 |
 
 The speeds come from each model's guide, which has the exact command, the test and its limits. The guides don't all use
 the same test, so compare models with care. Qwen4-35B-A3B also has two low-refusal weight sets; read
@@ -151,7 +151,7 @@ Run one model at a time on a card.
 | Qwen3.8 27B | 16 GB | 35.1 GB (with the 3-bit weights) + 68.1 GB |
 | Inkling 2 Mini | 32 GB or more with a 16 GB card | 22 GB + 67 GB; 9.6 GB more for `--w3` |
 | Qwen3.8 Flash Next | 128 GB (3-bit) or 196 GB (4-bit); its guide has modes for less | 116 GB (3-bit) or 133 GB (4-bit) + 41 to 70 GB |
-| DeepSeek V4.1 Flash | 96 GB to start, 256 GB for full speed | 400 GB (NVMe) + 40 GB |
+| DeepSeek V4.1 Flash | 64 GB to start (slow), 256 GB for full speed | 400 GB (NVMe) + 40 GB |
 
 Caches come on top. If a start fails, see [Troubleshooting](docs/TROUBLESHOOTING.md).
 

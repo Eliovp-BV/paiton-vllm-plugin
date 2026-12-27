@@ -6,7 +6,7 @@
 40 layers, 384 routed experts per layer, 6 picked per token) on two AMD Radeon AI PRO R9700 cards (32 GB each),
 served through vLLM 0.29's OpenAI-compatible server with the Paiton plugin. Our own engine runs the model: HIP kernels
 for both cards, and a CPU pool for the experts that do not fit on the cards. There is no PyTorch or Triton in the engine.
-This release reads text only, not images.
+On our test machine with 256 GB of RAM it decodes at 81 tok/s. This release reads text only, not images.
 
 Our pack has 2.63 bits per expert weight on average, scale factors included: 14 of the 40 layers are fully in 3-bit, the
 other 26 are in 2-bit with the down projection in 3-bit. The original ships these weights in 4-bit.
@@ -21,23 +21,35 @@ why this release needs a host with a lot of RAM and why the CPU and its RAM band
 All speeds on this page, unless we say otherwise: the test machine's two R9700s at 300 W, Ryzen Threadripper 3960X, 256 GB DDR4, one request
 at a time ([BENCHMARKS.md](BENCHMARKS.md) has the speed and accuracy runs and how we measured them).
 
-| | Release |
+| | r3 |
 |---|---|
-| Decode, BetterBench weighted, greedy, 1 request | **76.7 tok/s** |
-| First token, prompt of 4K / 16K / 64K tokens | 2.80 / 7.14 / 22.50 s |
-| Prompt reading, the same prompts | 1,439 / 2,255 / 2,839 tok/s |
-| Accuracy: KL to the original model, chat / long prompts | 0.0731 / 0.0867 |
+| Decode, BetterBench weighted, greedy, 1 request | **80.9 tok/s** |
+| First token, case reports of 4K / 16K / 64K tokens | 3.83 / 7.22 / 22.74 s |
+| First token, documentation of 4K / 16K / 62K tokens | 3.30 / 8.04 / 24.67 s |
+| First token, source code of 4K / 16K / 62K tokens | 3.35 / 8.26 / 25.11 s |
+| Accuracy: KL to the original model, chat / long prompts | 0.0731 / 0.0867 (earlier builds, same weights) |
 | Longest prompt + answer | 65,600 tokens |
-| Server ready after start | 322-351 s |
+| Server ready after start | 286-335 s |
 
-These speeds need 256 GB of RAM. With 96, 128 or 192 GB the server is slower: [what to expect with your RAM](#what-to-expect-with-your-ram).
+These speeds need 256 GB of RAM. With 64, 96, 128 or 192 GB the server is slower: [what to expect with your RAM](#what-to-expect-with-your-ram).
 
-The speeds are r2's own, measured on 25 December. The KL is carried over from earlier builds ([Accuracy](#accuracy)). r1, measured on the same day in turn with r2, had 76.8 tok/s. Decode was 76.15 / 77.28 tok/s on two fresh servers. The prompt rows are medians of three fresh servers, each reading the
-prompt for the first time. The prompts have 4,031, 16,104 and 63,863 tokens. The driver paused the cards for no more than 0.2 s in any of the three 64K reads. Later the same day five more r2 servers read the 64K prompt twice each and needed 23.4 s on average, driver pauses included.
-See [Known issues](#known-issues).
+We measured them on 27 December. Decode was 80.54 / 81.21 tok/s on two fresh servers; r2, measured in turn with r3, had 77.42 / 77.46. Each prompt time is the mean of two fresh servers that read the
+text for the first time. For the case reports these servers ran r3's engine library, for the other texts the finished image. The case reports have 4,031, 16,104 and 63,863 tokens, the other texts 4,028, 16,028 and 62,028. The case reports are generated texts built from one sentence pattern in which only names, drugs and numbers change. The documentation is that of Node.js 22, the source code is Python 3.12's standard library.
+The driver paused the cards in 2 of these 18 reads: case reports, 4,031 tokens, 0.4 s; case reports, 4,031 tokens, 2.3 s. Read a second time on the same servers, without a pause, the 4,031 tokens took 2.75 s. The KL is carried over from earlier builds ([Accuracy](#accuracy)).
 
-[Start](#start) · [Requirements](#requirements) · [Use the server](#use-the-server) · [Draft model](#draft-model) · [Options](#options) ·
+[New in r3](#new-in-r3) · [Start](#start) · [Requirements](#requirements) · [Use the server](#use-the-server) · [Draft model](#draft-model) · [Options](#options) ·
 [Accuracy](#accuracy) · [Known issues](#known-issues) · [Files](#files)
+
+## New in r3
+
+- Faster. Decode went from 77 to 81 tok/s, measured in turn on the same day. Reading a prompt didn't get faster: with 256 GB of RAM the time to the first token was between 0.6 % below and 1.1 % above r2's in our test. The prompt times of both versions are in [BENCHMARKS.md](BENCHMARKS.md).
+- PCs with 64 GB of RAM. The server now starts there. It works, but it is slow ([numbers](#what-to-expect-with-your-ram)).
+- Long prompts with 128 GB of RAM. 62K tokens of documentation took 39.6 s instead of 58.3 s to the first token, and 64K tokens of case reports 30.1 s instead of 42.8 s. The server now picks another way to use its expert cache at this size. We tested that before the image was built.
+- Repairs. Unusual sampling settings in a request can no longer stop the server. If other people can reach your server, please update.
+- Start. An empty or damaged record of the file check no longer stops every start: the files are checked again. The server now also respects a container memory limit on older systems (cgroup v1). `--offline` with an unfinished download gives a clear message.
+- Time limits. If a card doesn't finish a step within 120 s, or the CPU workers need more than 30 s, the server stops with a message. Before, it could wait forever.
+
+The weights are the same as for r1 and r2.
 
 ## Start
 
@@ -48,6 +60,17 @@ bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh
 ```
 
 If docker says `denied`, run `docker logout ghcr.io` first; the images are public.
+
+To update from an older version, stop the running server first, because Docker refuses a second one with the same name. Then pull the repository and start again with the options you used before. The weights stay; only the new image is downloaded.
+
+```bash
+docker stop paiton-ds41
+cd paiton-vllm-plugin && git pull
+bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh
+```
+
+If no server is running, leave out the first line. If you checked out a tag, run `git checkout main` before `git pull`. Leave out `--image` and `PAITON_DS41_IMAGE` if they name an older version.
+The old image stays on your disk. When r3 runs, you can delete it: `docker images ghcr.io/eliovp/paiton-vllm-plugin` lists the versions you have, and `docker image rm` with the full name removes one.
 
 The first start downloads the weights (400 GB) from
 [EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4](https://huggingface.co/EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4) into `~/paiton-models/ds41-1214` and checks every file against
@@ -60,9 +83,10 @@ In our test on a server with a fast connection, 21 GB came at 68 MB/s. At that s
 the files that were only partly there started again from zero. The two largest files are 101 GB each. The first start also
 reads every file once for the checksums, which took 3 minutes on that server.
 
-The server is ready when it prints `Paiton DS41-1214: ready on port 8000`. On the test machine that takes 322-351 s:
+The server is ready when it prints `Paiton DS41-1214: ready on port 8000`. On the test machine that takes 286-335 s:
 most of it is reading the expert tier into RAM and locking it there. The server answers on this machine only
-(127.0.0.1); `--host 0.0.0.0` serves other machines. The server has no password or API key, so do that only in a network you trust.
+(127.0.0.1); `--host 0.0.0.0` serves other machines.
+**The server has no access key.** Anyone who can reach the port can use it. Use `--host 0.0.0.0` only in a network you trust.
 
 ## Requirements
 
@@ -71,62 +95,65 @@ most of it is reading the expert tier into RAM and locking it there. The server 
 | GPUs | 2x Radeon AI PRO R9700 (32 GB, gfx1201) | 2x R9700 at 300 W |
 | PCIe | Gen4 x16 per card or better; experts and prompts cross the link | Gen4 x16 root port per card, 28.4 GB/s measured per card |
 | CPU | x86-64 with AVX2; more cores and memory channels should help | Threadripper 3960X, 24 cores (Zen 2) |
-| Host RAM | 96 GB to start; 256 GB or more for full speed (below) | 256 GB DDR4-2666, 4 channels, 67.8 GB/s measured read |
+| Host RAM | 256 GB or more for full speed; starts from 64 GB, but slowly (below) | 256 GB DDR4-2666, 4 channels, 67.8 GB/s measured read |
 | Disk | 400 GB on NVMe for the weights, about 40 GB for the image | 12 TB NVMe |
-| Software | Linux with the amdgpu driver (ROCm 7.1 or newer), Docker | Ubuntu 24.04.5, kernel 6.17.0-1028-oem, amdgpu-dkms 7.1.3 |
+| Software | Linux with the amdgpu driver of ROCm 7.1 or newer, Docker (ROCm 10 is inside the image) | Ubuntu 24.04.5, kernel 6.17.0-1028-oem, amdgpu-dkms 7.1.3 |
 
 Host RAM: the server sizes its host-RAM expert cache from the host. It takes the smaller of the host's RAM and the
 container limit (`--memory`, `228g` by default). From that it sets aside 24 GB for the engine and vLLM
 and some free room for the OS: 25 GB at the default size, never less than 16 GB. The rest, up to the 179 GB of the whole
-expert set, goes to the expert cache, locked in RAM. If the cache would get less than 24 GB the server refuses to start
-and says why. A PC with 64 GB is refused, because it reports only about 62 GB. With
+expert set, goes to the expert cache, locked in RAM. If the cache would get less than 20 GB the server refuses to start
+and says why; that happens below 60 GB of RAM. A PC sold with 64 GB usually reports about 62 GB and starts. If its built-in graphics take several GB for themselves, it may not. (RAM sizes here count
+in units of 1,024³ bytes, as Linux and Docker do; file sizes in 1,000³.) With
 256 GB of RAM every expert fits in the cache, including copies of the ones that are also on the cards. With less RAM only part of them fits,
 and the server reads the others from the NVMe drive as they are needed. At start-up, about 32 GB of experts are read from the
 drive straight onto the cards. While the server writes an answer, the cards hold about 17.5 GB of experts more (8.75 GB per card). These pass through the
 cache at start-up and again after nearly every prompt, because the server needs that card memory to read a prompt.
 
+Desktop: on our test machine no monitor is connected to either card. The server fills the free memory of each card with experts. In our release test 390 to 400 MB were free on each card when the server was ready,
+and 390 MB at the lowest point. A desktop on one of the two R9700s leaves less room, and we haven't tested the server that way. If you can, connect the monitor to another graphics output.
+
 ### What to expect with your RAM
 
-| RAM in your PC | Decode, tok/s | First token, 4K prompt | 16K prompt | 64K prompt |
-|---|---|---|---|---|
-| 96 GB | 43.2 | 7.64 s | 14.42 s | 42.72 s |
-| 128 GB | 57.5 | 6.13 s | 12.60 s | 37.75 s |
-| 192 GB | 69.2 | 3.82 s | 9.16 s | 28.52 s |
-| 256 GB | 77.2 | 2.77 s | 7.50 s | 22.48 s |
+| RAM in your PC | Decode, tok/s | Documentation, 16K | Documentation, 62K | Case reports, 64K | Measured with |
+|---|---|---|---|---|---|
+| 64 GB | 32.3 | 26.82 s | 79.39 s | 50.25 s | r3's image, one server |
+| 96 GB | 44.3 | 22.72 s | 65.48 s | 42.73 s | r3's image, one server |
+| 128 GB | 62.1 | 19.75 s | 39.61 s | 30.14 s | before the image was built, two servers |
+| 192 GB | 75.6 | 12.64 s | 38.37 s | 29.58 s | before the image was built, two servers |
+| 256 GB | 84.1 | 8.04 s | 24.67 s | 22.74 s | r3's image, two servers; case reports: r3's engine library, two servers |
 
-One server per size. Our test machine always had its 256 GB in 4 channels; we limited the server's memory to what `run-ds41.sh` sets when Linux reports that much RAM
-(`94g`, `125g` and `188g`; `228g` for 256 GB). A PC with fewer memory channels may be slower than the table. Each server answered the 29 BetterBench prompts once
-and then, after two other requests, read the three long prompts (4,031, 16,104 and 63,863 tokens) for the first time, once each.
-The 256 GB row is one server's single pass in this run; the 76.7 tok/s at the top are the mean of two servers' second pass. With one run per size, a difference of about 3 % in decode can be chance.
-The 7.50 s for 16K with 256 GB include a driver pause of 0.29 s; the table at the top has 7.14 s.
-With less than 256 GB these are speeds shortly after a start. We haven't measured yet how fast a server is that has run for longer.
-The very first prompt after a start isn't in the table and is slower: one of 6,700 tokens took about 15 s with 96, 128 and 192 GB, and 4.5 s with 256 GB.
-The numbers come from our test machine: Threadripper 3960X (24 cores), DDR4-2666 in 4 channels (67.8 GB/s measured read).
+The time columns are the seconds to the first token. All servers ran on our 256 GB test machine on 27 December. We limited their memory to what Linux reports on a smaller PC
+(62, 94, 125 and 188 GB; 228 GB for the full size). We haven't tested a real PC with less RAM: there the desktop and other programs share the memory, so close the big ones. Fewer memory channels can make it slower too.
+For 128 and 192 GB we used r3's engine library and the settings r3 picks at that size, inside r2's image. We haven't run r3's finished image at these two sizes.
+With 192 GB r3 still uses the cache as r2 did. That is why very long prompts are hardly faster there than with 128 GB.
+Decode is each server's first pass over the 29 BetterBench prompts. r3's main decode number is the second pass, so the 256 GB row differs a little. Where two servers ran, the table has their mean. With one server per size, a difference of about 3 % in decode can be chance.
+Every long prompt was read for the first time on its server. The very first prompt after a start isn't in the table: one of 6,700 tokens took 15.4 s with 64 GB, 11.6 s with 96 GB and 5.6 s with 256 GB.
+These are speeds shortly after a start; we haven't measured them after hours of work.
+
+The kind of text matters: the case reports follow one sentence pattern and need fewer different experts than documentation or source code, so they are read faster.
 **Your drive matters.** With less than 256 GB the server reads experts from the drive while it works. Our test machine has a fast data-centre SSD
-(Samsung MZPLJ12T, PCIe 4.0 x8, up to 7.7 GB/s in our test). With 96 GB the server reads a lot from the drive: during the 317 s of the decode test it read about 1,000 GB, 3.3 GB/s on average.
-With a slower drive, expect lower speeds than ours, most of all with 96 GB. We haven't measured other drives.
+(Samsung MZPLJ12T, PCIe 4.0 x8, 7.6 GB/s in our test). While it answered the 29 prompts of the decode test, the server read 1,028 GB from it with 96 GB of RAM and 1,899 GB with 64 GB, at 3.3 and 4.5 GB/s on average.
+These are reads, not writes. With a slower drive, expect lower speeds than ours, most of all with 64 and 96 GB. We haven't measured other drives.
 
-With 256 GB of RAM, every expert fits in RAM. With less, only part of them fits, and the server
-reads the others from the drive while it answers.
+In our tests the answers were the same at every size. On the test machine, r3 gave the same 70 answers with 64 GB as with 96 GB, and the same 46 answers with 128 GB as with 192 GB. On our second machine, with two R9700S cards, we compared servers with
+r3's engine limited to 62, 96, 125 and 128 GB with one that had every expert in RAM (the 128 GB server still used the cache as r2 does): the same 45 answers at temperature 0, at 96 GB also with the drive slowed to 1.5 GB/s. With the shortcut for long prompts we did this at 62 and 96 GB, and those answers matched too.
 
-In our tests the answers were the same. We compared servers of the default image limited to 96 GB and 128 GB with one that had every expert in RAM, on the
-same prompts at temperature 0, and the answers matched word for word. At 96 GB we repeated this with the drive slowed to 1.5 GB/s, and they still matched.
-The same held at 96 GB for prompts of 64,500 tokens, with answers of up to 1,000 tokens, also with the slowed drive. We tested the image with the shortcut at 96 GB only, and its answers matched too, also with prompts of 64,500 tokens.
-These tests ran on our second machine, with two R9700S cards. Later we ran the default image with 96, 128, 192 and 256 GB on our test machine, and all 35 answers we compared were the same at every size.
-
-It is slower than with 256 GB, both until the first word and after it. With 96 GB, reading a very long prompt takes much longer
+With less than 256 GB the server is slower, both until the first word and after it. With 64 or 96 GB, reading a very long prompt takes much longer
 than with full RAM, and longer again on a slow drive, so keep the weights on a fast NVMe SSD. The first prompts after a
 start are the slowest for their length.
 
-If you set your own memory limit for the container (`--memory`), the host needs cgroup v2, the default on Ubuntu since 21.10. On older
-systems the server doesn't see the limit.
-
-One thing is new in r2. A long prompt needs nearly every expert once, and in r1 it pushed the
-experts that decoding needs out of RAM. They now stay. The server turns this on by itself when the experts don't all
-fit. At the start it prints what it found, for example:
+A long prompt needs nearly every expert once and can push the experts that decoding needs out of RAM. Since r2 the server keeps them there when the experts don't all
+fit. With 128 GB of RAM (125 to 128 GB reported) r3 no longer does that, because at this size long prompts are read faster without it and decode didn't get slower. At every other size below full RAM r3 uses the cache as r2 did. That includes 128 GB PCs where Linux reports less than 125 GB, or where you set `--memory` lower. The image with the shortcut wasn't tested that way and still keeps them. At the start the server prints what it found, for example:
 
 ```
 Paiton DS41-1214: this server may use 94 GB of RAM, 54 GB of it for the expert cache; the other experts are read from the drive, so answers will be slower than with 256 GB.
+```
+
+With 64 GB of RAM it says:
+
+```
+Paiton DS41-1214: this server may use 62 GB of RAM, 22 GB of it for the expert cache; this will be slow, because most experts are read from the drive. Close other programs that use a lot of memory.
 ```
 
 The decode speed depends on the host more than on most of our releases. For most output tokens the CPU reads expert weights
@@ -146,11 +173,12 @@ curl -s http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/
 ```
 
 Tool calls work through `tools` in the request, with `tool_choice` `"auto"`; the server parses the model's DeepSeek V4.1 tool-call format.
+Check the name and the arguments of a call before you run it: when the model writes a call badly, an argument can be missing or wrong.
 For `"required"` and named functions see [Known issues](#known-issues). Thinking text comes back in `reasoning`.
 Thinking is on by default, and its tokens count toward `max_tokens`: with a small limit the answer can be empty.
 To turn it off for a request, add `"chat_template_kwargs": {"thinking_mode": "chat"}`.
 
-The server runs one request at a time; further requests wait in line. Stop it with:
+The server runs one request at a time. Further requests wait in line, so a short question behind a long prompt waits until that one is finished. Stop the server with:
 
 ```bash
 docker stop paiton-ds41
@@ -161,7 +189,7 @@ docker stop paiton-ds41
 The engine runs a small draft model: the model's own three multi-token-prediction stages, 7.9 GB on disk and 4.3 GB of
 VRAM on the second card. In each decode step it guesses up to 5 next tokens, and the full model checks them in one
 pass, so a step can give several tokens. On our BetterBench prompts (greedy) a step gave 2.41 tokens on average with r1:
-file editing 3.89, JSON 3.41, math 3.13, summarization 2.97, code 2.50, chat 2.29, reasoning 1.88, prose 1.83. The numbers above are for short prompts. After long prompts we have only measured answers of 192
+file editing 3.89, JSON 3.41, math 3.13, summarization 2.97, code 2.50, chat 2.29, reasoning 1.88, prose 1.83. These numbers are for short prompts; r3 drafts the same way and gave the same answers. After long prompts we have only measured answers of 192
 tokens, on one kind of text. This release has no option to turn the draft model off.
 
 If a request uses a presence, frequency or repetition penalty, logit_bias or allowed_token_ids, drafting is off for that
@@ -177,15 +205,17 @@ bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh --help
 |---|---|---|
 | `--models-dir DIR` | `~/paiton-models` | parent folder of the weights (they go into `DIR/ds41-1214`) |
 | `--port N` | 8000 | port of the server |
-| `--host ADDR` | 127.0.0.1 | address the port listens on |
-| `--max-model-len N` | 65600 | longest prompt + answer |
-| `--pin auto\|1\|0` | auto | lock the expert cache in RAM (auto locks it; a cache that does not fit is refused, see above) |
+| `--host ADDR` | 127.0.0.1 | address the port listens on; there is no access key, so open it only in a network you trust |
+| `--max-model-len N` | 65600 | longest prompt + answer; 65600 is also the maximum |
+| `--pin auto\|1\|0` | auto | lock the expert cache in RAM (auto locks it; a cache that does not fit is refused, see above). `0` leaves it unlocked; we haven't measured that |
 | `--memory SIZE` | 228g, or the host's RAM if smaller | memory limit of the container; the expert cache is sized from it |
 | `--split-balance auto\|1\|0` | auto | share the prompt work between the cards by load (auto turns it off when a card's PCIe link is slower than Gen3 x16 or Gen4 x8) |
-| `--offline` | off | use only the weights already in `--models-dir` |
+| `--offline` | off | use only the weights already in `--models-dir`; the download must be complete |
 | `--image REF` | the release image | run another image tag (not together with `--long-prompt-shortcut`) |
 | `--dry-run` | off | print the docker command and exit |
 | `--long-prompt-shortcut` | off | read prompts over 8,192 tokens faster by computing less of them, [see below](#shortcut-for-long-prompts) |
+
+With more than two R9700s in the PC, the script takes the first two by PCI address.
 
 The container accepts only the options shown by `--help` and stops on any other. You can't pass vLLM's own options through.
 The server's vLLM settings, such as one request at a time and the whole prompt in one step, belong to the engine. Answers can go
@@ -198,7 +228,7 @@ bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh --long-prompt-shortcut
 ```
 
 This starts another image that reads prompts over 8,192 tokens faster. It uses the same weights and shares most of its layers with the default image.
-With 96 GB of RAM it gave the same answers as with every expert in RAM in our test, only slower. It is off by default, and no speed or accuracy number outside this section
+With 62 and 96 GB of RAM it gave the same answers as with every expert in RAM in our test; its speed at these sizes isn't measured. It is off by default, and no speed or accuracy number outside this section
 was measured with it. The shortcut computes the upper half of the model only for the last 2,560 tokens of the prompt instead of
 the last 8,192. Shorter prompts and the decode steps run the same code in both images.
 
@@ -209,22 +239,24 @@ processor, and there the server skips picks with a small weight. With fewer toke
 When every expert ran on the cards and nothing was skipped, the answers with and without it were identical, but that was one test
 with one 16K prompt and a second turn, 321 tokens. We don't know how much of the difference comes from the skipping.
 
-| Prompt | First token, default | First token, with the shortcut |
+These are r2's times. We haven't measured r3 with the shortcut on this machine yet.
+
+| Prompt | r2, default | r2 with the shortcut |
 |---|---|---|
 | about 11.8K tokens | 5.67 s (5.52-5.81) | 4.33 s (4.22-8.16) |
 | 16,104 tokens | 7.14 s (7.11-7.27) | 5.86 s (5.72-6.05) |
 | about 23.5K tokens | 9.05 s (8.82-9.23) | 7.58 s (7.45-8.58) |
 | 63,863 tokens | 22.50 s (22.49-22.57) | 20.91 s (20.72-21.12) |
 
-Medians of three fresh servers, with the range in brackets. The slowest reads with the shortcut had a pause of the cards by the driver in them: 3.9 s in the 8.16 s at 11.8K tokens, 1.1 s in the 8.58 s at 23.5K.
+Medians of three fresh servers, with the range in brackets. The rows with exact numbers are case reports, the other two are BetterBench prompts behind long text. The slowest reads with the shortcut had a pause of the cards by the driver in them: 3.9 s in the 8.16 s at 11.8K tokens, 1.1 s in the 8.58 s at 23.5K.
 
-**Quality: two tests failed, the third and largest passed.** We fixed each rule before its test.
+**Quality: two tests failed, the third and largest passed.** All three ran before r3. The full release test ran only on r3's default image. With the shortcut we tested r3's engine on a second machine, where it gave the same answers as r2's, and the finished image only in short tests on the cards. We fixed each rule before its test.
 The first compared our own answers with and without the shortcut. The first choice had to be the same at 99 % of 845 positions, so at 8 of them at most it could differ. After 455 positions it already differed at 10, and we stopped. The KL between the two was 0.0024; the limit was 0.002.
 The second compared both with the original model: on six new texts, the KL to the original model may grow by at
 most 0.002, at the upper end of the 95 % interval. It grew by 0.0006 on average, but the interval runs from -0.0023 to +0.0047, so
 this test couldn't rule out a loss. Most of the growth came from one text of 16,320 tokens. Over all twelve texts, six of them read before the rule was fixed,
 there is no average loss: -0.0007, interval -0.0029 to +0.0017.
-These two tests had 6 texts each and ran with an older choice of the experts kept on the cards, not with the released one. They stay failed.
+These two tests had 6 texts each and ran with an older choice of the experts kept on the cards, not with the released one. We still count them as failed.
 The final test, with 72 texts and the released choice: passed. The rule was fixed before its single run. The texts have 8,332 to 63,027 tokens: code, prose, chat and tables. With the shortcut the KL to the original was 0.00004 higher (95 % interval -0.0008 to +0.0009; the rule allowed up to +0.0018 at the upper end), and the first choice was the same as the original's 0.12 points less often (the rule allowed 1 point). Swapping experts between RAM and the cards was off in this test, while the server does swap. The test ran on two R9700S cards.
 
 The answers with and without the shortcut still differ. On these 72 texts the KL between the two is 0.0023, about as much as in the first test, so
@@ -238,7 +270,7 @@ On the 60 long-context questions under
 
 ## Accuracy
 
-| Test | Questions | Original, two passes | This release |
+| Test | Questions | Original, two passes | Our weights, earlier build |
 |---|---|---|---|
 | HumanEval+ (code) | 164 | 89.6 / 90.2 % | 90.9 % |
 | GSM8K (math word problems) | 1,319 | 93.9 / 94.3 % | 94.6 % |
@@ -248,17 +280,16 @@ On the 60 long-context questions under
 | KL, chat prompts (lower is closer) | 58 | 0 | 0.0731 |
 | KL, long prompts (lower is closer) | 119 | 0 | 0.0867 |
 
-Over all 3,484 questions the release got 87.8 % right and the original 88.1 % in its first pass and 88.4 % in its second. Against the first pass that is 0.4 points less before rounding (95 % interval -1.1 to +0.4), so we measured no clear difference overall. The first pass was the one that counts, by rules we fixed before our release answered its first question. For MMLU-Pro we used 100 questions from each of 14 subjects, not the full set. The release is lower there: by 1.3 points against the first pass (-2.7 to +0.1) and by 1.9 against the second (-3.3 to -0.6), which points to a small real loss. IFEval's scorer varies by a few tenths of a point between runs on the same answers. Both sides answered the same questions with the same prompts and scoring, at temperature 0 and without thinking. The original ran on two MI355X cards with an open-source inference server. Ours is the real server with drafting on, on two R9700S cards (the server version of the R9700) in another machine than the one used for the speeds. The answers to the questions come from that server, not from a software model. We haven't tested thinking mode, sampled answers or more than 64K tokens of context this way.
+Over all 3,484 questions our version got 87.8 % right and the original 88.1 % in its first pass and 88.4 % in its second. Against the first pass that is 0.4 points less before rounding (95 % interval -1.1 to +0.4), so we measured no clear difference overall. The first pass was the one that counts, by rules we fixed before our version answered its first question. For MMLU-Pro we used 100 questions from each of 14 subjects, not the full set. Our version is lower there: by 1.3 points against the first pass (-2.7 to +0.1) and by 1.9 against the second (-3.3 to -0.6), which points to a small real loss. IFEval's scorer varies by a few tenths of a point between runs on the same answers. Both sides answered the same questions with the same prompts and scoring, at temperature 0 and without thinking. The original ran on two MI355X cards with an open-source inference server. Ours is the real server with drafting on, on two R9700S cards (the server version of the R9700) in another machine than the one used for the speeds. The answers to the questions come from that server, not from a software model. We haven't tested thinking mode, sampled answers or more than 64K tokens of context this way.
 
-The accuracy and coding tests ran on build163v, an earlier build with the same expert pack; we didn't repeat them for r2. At temperature 0 r1 gave the same answers as build163v, and r2 the same as r1, token for token: the same eight test requests on each of three servers, 5 to 63,863 prompt tokens long, and all 58 BetterBench answers.
-The second part of the KL was measured on build163, an earlier build of the same engine. The changes since then don't touch
-what it measured: they affect drafted answers, random sampling, and very short prompt pieces right after a cancelled or
-one-token request.
+The accuracy and coding tests ran on build163v, an earlier build with the same expert pack; we didn't repeat them for r2 or r3. At temperature 0 r1 gave the same answers as build163v, r2 the same as r1, and r3 the same as r1, token for token: the same eight test requests of 5 to 63,863 prompt tokens on every server, and all 58 BetterBench answers. r3 also gave the same 12 answers as r2 on new long texts, and the same log-probabilities on four more.
+The second part of the KL was measured on build163, an earlier build of the same engine. The changes up to r2 don't touch what it measured: they affect drafted answers, random sampling, and very short prompt pieces right after a cancelled or
+one-token request. r3 also has faster kernels. We didn't measure the KL again for it, but its answers were the same as r2's, and so were the log-probabilities of the four answers we compared.
 
 AIME 2025 (competition math, with thinking) isn't in the table because its answers are sampled at random and the original
-ran once, not twice. With 30 problems, four tries each, the original got 119 of 120 right and this release 115. Averaged per
+ran once, not twice. With 30 problems, four tries each, the original got 119 of 120 right and our version 115. Averaged per
 problem that is 3.3 points less (95 % interval: 7.4 less to 0.7 more). The interval includes 0, but 30 problems are too few to
-rule out a loss of a few points. The release also thinks longer: 814 more tokens per answer on average (95 % interval: 287 to
+rule out a loss of a few points. Our version also thinks longer: 814 more tokens per answer on average (95 % interval: 287 to
 1,341), about 19 %, so you wait longer for an answer. This ran on r1's build on two R9700S cards.
 It ran without the long-prompt shortcut.
 
@@ -288,31 +319,37 @@ The shared experts (FP8) and the engram tables (E4M3) are the original weights, 
 
 ## Known issues
 
-Numbers in this list come from r1 or earlier builds, unless we name r2.
+Numbers in this list come from r1 or earlier builds, unless we name another version.
 
+- No access key. Anyone who can reach the port can use the server. By default only your own PC can. Use `--host 0.0.0.0` only in a network you trust.
+- One request at a time. Several users wait in line, and a short question waits until a long prompt before it is read and answered.
+- Every request reads its whole prompt again. That includes every turn of a chat. The server keeps nothing from one request to the next (prefix caching is off).
+- Text around tool calls can get lost. What the model writes before its first tool call reaches your client. Text between two calls or after the last one is dropped.
+- Tool calls can go wrong when the model writes them badly. If it leaves out or misspells a tag, the call can reach your client as plain text, or with an argument missing or wrong. Check the arguments before a tool changes or deletes something. A tool name arrives as the model wrote it, also when your client has no such tool, so check the name.
+- Control marks in a text count as real ones. The model marks the start of a user message or the end of its thinking with special words. If such a word stands in a text you send, for example in a web page or a file that an agent reads, the model
+  can't tell it from a real one. Someone could use that to make their text look like a message from you. Don't let the model act on texts from strangers without a check.
 - Slow starts on some machines: on our second machine, a two-socket server with two R9700S cards, the server took 520, 810 and 955 s to get
-  ready in three starts and almost 18 minutes in another. With r2 the test machine needs 322-351 s. Part of the cause is probably in the Linux kernel. When
+  ready in three starts and almost 18 minutes in another. With r3 the test machine needs 286-335 s. Part of the cause is probably in the Linux kernel. When
   the cards run with translated memory addresses (IOMMU type `DMA` or `DMA-FQ`), the kernel has to find a free address range for memory
   it maps for them, and that search can get very slow. Its log then shows "soft lockup" or "hard LOCKUP" messages with `iova` in the call
   trace. It probably explains only part of the wait: registering the expert memory, one of the steps that need this search,
   took 1 to 4 minutes in the logs we looked at. The test machine runs in `identity` mode, which doesn't need this search, and its log has no such message.
   `cat /sys/class/drm/card*/device/iommu_group/type` shows the mode, one line per graphics chip in the machine. By the kernel's
-  source code, translated mode is the default for these cards on Intel boards with VT-d switched on, and on AMD boards from Linux 7.4 on. We haven't
-  measured a desktop PC in this mode, and we haven't tested whether another mode helps. A fix was proposed to the kernel developers in May and June 2026, but on 24 December we didn't
+  source code, translated mode is the default for these cards on Intel boards with VT-d switched on, and on AMD boards from Linux 7.4 on. An AMD board can
+  be in this mode with an older kernel too: our second machine is, with kernel 6.17. We haven't measured a desktop PC in this mode, and we haven't tested whether another mode helps. A fix was proposed to the kernel developers in May and June 2026, but on 24 December we didn't
   find it in the main kernel yet.
 - The driver sometimes pauses the graphics cards for a moment. In r1's release test 9 of 99 prompt requests were held up like that for more than 0.2 s, 3 of them for more than a second, at most 2.7 s. Over five test runs that day, on two builds and in two configurations, it was 31 of 452; in one earlier run it was 18 of 174, at most 5.2 s. Most of this happens soon after a start. Over 23 server starts, the pauses in the first five minutes added up to 2.8 s on a typical start, and to between 0.1 and 10.2 s in all, whether or not a request was running. Six servers ran for 9 to 14 minutes: after the first five minutes, five of them had no pause of 0.05 s or more, and one had a single pause of 0.12 s. We don't know how it is after hours.
-  We haven't proven the cause yet. In two direct comparisons, with five fresh servers of each version in all, r2 needed 23.4 s on average to the first token of the
-  63,863-token prompt and r1 22.8 s. The driver had paused the cards for longer in r2's reads, which explains much of the
-  difference but perhaps not all of it. We can't say yet whether r2 gets more pauses than r1.
+  We haven't proven the cause yet. In r3's release test the driver held up 3 of 90 prompt requests for more than 0.2 s, at most 2.3 s.
 - Another program that uses a lot of memory on the same machine can pause requests for seconds at a time, even if it uses
   little CPU: the kernel then moves memory pages the cards are using. In one case, on an earlier build, 11.8K-token
   prompts took 22 to 67 s instead of about 9 while a test script ran beside the server. Leave the machine to the server
   when response time matters.
-- If the cards are paused, the server waits up to 180 s for them. After that it stops with
-  `tp2: card 0 exchange error 0x1`, and the running request fails. Start it again with the
-  same command. If a card really hangs, it can take about 6 minutes until the server stops (an estimate).
-  `DS41_TP2_TIMEOUT_S=60 bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh` sets another limit in seconds.
-- The two cards exchange data directly over PCIe, and that data can arrive late. New in r2: each card checks that it got what
+- If a card stands still for too long, the server stops with a message and the running request fails. Start it again with the same command. There are three limits: 180 s for the data the cards send each other
+  (message `tp2: card 0 exchange error 0x1`), and new in r3, 120 s for a step on one card and 30 s for the CPU workers. `DS41_TP2_TIMEOUT_S=60 bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh` sets another limit for the first, in seconds.
+- The container starts as root. We tested it as a normal user only without the cards, so `run-ds41.sh` has no option for that.
+- After a very long prompt the first word waits another 50 ms or so, because the server first turns the whole prompt back into text (55,867 tokens; reading them takes far longer).
+- There is no time limit for the drive. If it stops answering while the server reads an expert, the server can wait forever. Then stop it with `docker stop paiton-ds41`.
+- The two cards exchange data directly over PCIe, and that data can arrive late. Since r2 each card checks that it got what
   the other one sent, and reads it again if it didn't. If the data still isn't right after the time limit above, the server stops with
   `exchange error 0x11`, and you have to start it again. The log has one `[tp2 check]` line per card after the start and then about every five minutes while the server works. "Read again" in it is not an
   error; "given up" above 0 means that the server stopped because of it. In our release test r2 decoded at 76.7 tok/s and r1, without the check, at 76.8.
@@ -323,15 +360,10 @@ Numbers in this list come from r1 or earlier builds, unless we name r2.
   The accuracy tests above, AIME included, ran on servers without this check, so any such fault during them is already in
   their scores. The KL figures don't show that.
 - The first request after start is slower in its first decode steps, just after the first token; later ones are not.
-- On our test machine the first 6.7K-token prompt after a start took 7.8 s to its first token on one server and 4.6 s on another; the next one took 4.4 s on both.
-  In a later test we started five servers of the default version and sent the same prompt twice to each. The first took 4.6 s on all
-  five, the second between 4.4 and 6.7 s. In two other checks the second took 6.9 and 7.2 s. Each time the second was slow, the driver had
-  paused the cards.
+- The first long prompt after a start can take longer. In r3's test a first prompt of 6.7K tokens took 6.65 / 4.58 s to its first token and the same prompt again 4.40 / 5.19 s (two servers).
+  In r2's tests the second one sometimes took up to 7.2 s, each time because the driver had paused the cards.
 - On a two-socket server the first long prompt after a start can take over a minute. The slow search in the
   Linux kernel described above may be the cause, but we haven't shown that. Later prompts are normal.
-- After a full drive or a power cut during the file check, every start can end in a Python error. Then delete the check's record with
-  `sudo rm ~/paiton-models/ds41-1214/.paiton-verified.json` (or in your own `--models-dir`) and start again. The weights stay, and all files are checked once more.
-- One request at a time. Several users wait in line.
 - The original's model card recommends an output limit of at least 256K tokens. Here prompt and answer together can have at most 65,600 tokens.
 - JSON output isn't supported: don't use `response_format` or `structured_outputs`. Our engine doesn't hold the model to the format, but vLLM
   still checks the answer and ends the request when it leaves the format. On the running server, a `response_format` request worked in 0 of 12
@@ -357,7 +389,6 @@ Numbers in this list come from r1 or earlier builds, unless we name r2.
 - With sampling, the same `seed` doesn't repeat a text either: in our test 6 of 6 pairs differed.
 - The same prompt can give slightly different text on two hosts if `--split-balance` is on for one and off for the other.
 - With less than 256 GB of RAM answers are slower ([what to expect with your RAM](#what-to-expect-with-your-ram)).
-- Prefix caching is off: every request reads its whole prompt.
 
 ## Files
 
@@ -365,6 +396,6 @@ Numbers in this list come from r1 or earlier builds, unless we name r2.
 |---|---|
 | `run-ds41.sh` | starts the server in the release image |
 | `BENCHMARKS.md` | the speed and accuracy runs, with settings and prompts |
-| Image | `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2` @ `sha256:a1da95ed9072928e511ecebf4e468ce7b22eaf68d49acad7aaf831490e735c3e` |
-| Image with the shortcut | `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2-long-prompt-shortcut` @ `sha256:3a0ece7c64b8c9bea262b39d512e5121117dd478845ba60597d2abd6f67f8581` |
+| Image | `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261228-r3` @ `sha256:5860dfb9457b76d6e32444f410a83730ad1e7ec1da63c914eaf79134b091319e` |
+| Image with the shortcut | `ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261228-r3-long-prompt-shortcut` @ `sha256:b6a77fb8bfd20af2b75a4db6b65c8570f759a4bc7f42a3f3c30c09c16a52a27b` |
 | Weights | [EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4](https://huggingface.co/EliovpAI/DeepSeek-V4.1-Flash-1214-IQ2-Paiton-RDNA4), revision `7eed2caadde3056fc2eca5d232288cfaa7a4a93d` |

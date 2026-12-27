@@ -8,13 +8,14 @@
 # --dry-run prints the docker command and starts nothing.
 # --long-prompt-shortcut reads prompts over 8,192 tokens faster by computing less of them (another image, off by default; see README).
 set -euo pipefail
-DEFAULT_IMAGE='ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261225-r2'   # a '}' inside ${VAR:-...} would end the expansion early
+DEFAULT_IMAGE='ghcr.io/eliovp/paiton-vllm-plugin:deepseek-v41-flash-1214-rdna4-rocm10-vllm029-20261228-r3'   # a '}' inside ${VAR:-...} would end the expansion early
 IMAGE=${PAITON_DS41_IMAGE:-$DEFAULT_IMAGE}
 MODELS=${HOME}/paiton-models PORT=8000 HOST=127.0.0.1 MEM= DRY=0 SHORT=0 OWN=${PAITON_DS41_IMAGE:+PAITON_DS41_IMAGE} ARGS=()
 while (($#)); do
+  [[ $1 != --@(dry-run|offline|long-prompt-shortcut|help)=* ]] || { echo "${1%%=*} takes no value." >&2; exit 1; }
   [[ $1 != --*=* ]] || set -- "${1%%=*}" "${1#*=}" "${@:2}"   # --port=8001 is read like --port 8001
   case $1 in
-    --models-dir|--port|--host|--memory|--image) [[ -n ${2:-} && $2 != --* ]] || { echo "$1 needs a value." >&2; exit 1; };;
+    --models-dir|--port|--host|--memory|--image) [[ -n ${2:-} && $2 != -* ]] || { echo "$1 needs a value." >&2; exit 1; };;
   esac
   case $1 in
     -h|--help) sed -n '2,9s/^# //p' "$0"; exit 0;;
