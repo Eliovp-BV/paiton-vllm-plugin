@@ -13,9 +13,12 @@ and everything we learned writing them.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/fastest-dark.svg">
-    <img src="assets/fastest-light.svg" width="900" alt="Bar chart, Paiton against the best other engine on one Radeon AI PRO R9700, tokens per second. Qwen4-35B-A3B: 369 against 312 with one request, 843 against 536 with eight, 14,273 against 13,010 reading a prompt. Muse-Glimmer-1.5-30B: 210 against 160, 702 against 448, 3,046 against 2,732.">
+    <img src="assets/fastest-light.svg" width="900" alt="Bar chart, tokens per second on one Radeon AI PRO R9700. Qwen4-35B-A3B, Paiton against the best comparable value, published by others: one request 369 against 338, eight requests at once 843 against 713. Muse-Glimmer-1.5-30B, v2 of 28 December against v1 of 25 December, 3-bit weights: one request with thinking 251.0 against 210.3, eight requests at once 904.7 against 702.0.">
   </picture>
 </p>
+
+Qwen4: the best comparable values we know of for one R9700, as of 28 December 2026. Ours: BetterBench, thinking off, 300 W. The others' numbers are their
+authors' own, partly with another version of the test or another power limit. Muse-Glimmer: our own two versions, v1 with the figures we published for it.
 
 **Found something faster?** [Open an issue](https://github.com/Eliovp-BV/paiton-vllm-plugin/issues/new/choose) with the
 command and the numbers. If you're right, we'll be faster again soon.
@@ -24,8 +27,8 @@ command and the numbers. If you're right, we'll be faster again soon.
 API. Paiton also runs standalone, without vLLM, and it does images, video and 3D through an API, a command-line tool or
 ComfyUI. Every model has a Docker launcher.
 
-How we measured: [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md#head-to-head-on-one-r9700), all engines and every row ·
-[Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/BENCHMARKS.md), our runs; the others' results are their authors' own
+How we measured: [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md#head-to-head-on-one-r9700), all rows against two other engines, measured by us on the same card on 13 and 14 December ·
+[Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/BENCHMARKS.md), both versions measured by us
 
 [![Latest release](https://img.shields.io/github/v/release/Eliovp-BV/paiton-vllm-plugin?label=release)](https://github.com/Eliovp-BV/paiton-vllm-plugin/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/badge/plugin-Apache--2.0-blue)](LICENSE)
@@ -88,7 +91,7 @@ bash models/Qwen4-35B-A3B/run-qwen4-35b.sh --gpu 0,1            # the same on tw
 bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh                # DeepSeek V4.1 Flash, needs two R9700s
 ```
 
-Add `--weights 4bit` to the Muse-Glimmer or Qwen4 command for the more accurate 4-bit set, and `--dry-run` to any of the
+Add `--weights 4bit` to the Muse-Glimmer or Qwen4 command for the 4-bit set, and `--dry-run` to any of the
 five to print the Docker command without starting it. To serve other machines with Muse-Glimmer or Qwen4, add
 `--listen 0.0.0.0 --api-key KEY`.
 
@@ -103,7 +106,7 @@ Qwen3.8 27B and Flash Next.
 | Model | Good for | Speed, one request | Context per request, tokens |
 | --- | --- | --- | --- |
 | **One R9700** | | | |
-| [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | Reasoning, coding and agents; pictures with `--vision` | [210 tok/s](models/Muse-Glimmer-1.5-30B/BENCHMARKS.md) (3-bit), 184 (4-bit) | 262,144 by default |
+| [Muse-Glimmer-1.5-30B](models/Muse-Glimmer-1.5-30B/README.md) | Reasoning, coding and agents; pictures with `--vision` | [251.0 tok/s](models/Muse-Glimmer-1.5-30B/BENCHMARKS.md) (3-bit), 244.7 (4-bit, `4bit-r2`) | 262,144; 1,048,576 with `--max-model-len` |
 | [Qwen4-35B-A3B](models/Qwen4-35B-A3B/README.md) | Fast chat, coding and tools, long prompts; images with `--vision` | [369 tok/s](models/Qwen4-35B-A3B/README.md#head-to-head-on-one-r9700) (3-bit), 355 (4-bit) | 499,712 (3-bit), 262,144 (4-bit); 1,046,528 with `--kv-host auto` |
 | [Qwen3.8 27B](models/Qwen3.8-MXFP4-DFlash2/README.md) | Chat and coding; coding agents and long documents with `--mode long-kv4` | [180 tok/s](models/Qwen3.8-MXFP4-DFlash2/README.md#benchmarks) (3-bit), 156 (MXFP4, more accurate) | 65,536; 262,144 with `--mode long-kv4` (3-bit) |
 | [Inkling 2 Mini](models/Inkling-2-Mini/README.md) | Chat, tools and images; also runs on a [16 GB RX 9070 XT or RX 9070](models/Inkling-2-Mini/README.md#16-gb-cards) | [97 to 106 tok/s](models/Inkling-2-Mini/BENCHMARKS.md); 153 to 180 with `--w3` (3-bit experts) | 1,048,576; 65,536 on a 16 GB card |
@@ -146,7 +149,7 @@ Run one model at a time on a card.
 
 | Model | System RAM | Disk: weights + image |
 | --- | --- | --- |
-| Muse-Glimmer-1.5-30B | about 4 GiB in use; 16 GiB free with `--vision` | 18.2 GB (3-bit) or 21.1 GB (4-bit) + 53.5 GB |
+| Muse-Glimmer-1.5-30B | about 4 GiB in use; 15 GiB free with `--vision` | 19.5 GB (3-bit) or 20.0 GB (4-bit) + 53.5 GB |
 | Qwen4-35B-A3B | 32 GB; less with `--low-ram` | 41 GB (3-bit) or 45 GB (4-bit) + 43 GB |
 | Qwen3.8 27B | 16 GB | 35.1 GB (with the 3-bit weights) + 68.1 GB |
 | Inkling 2 Mini | 32 GB or more with a 16 GB card | 22 GB + 67 GB; 9.6 GB more for `--w3` |

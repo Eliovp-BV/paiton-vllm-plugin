@@ -1,5 +1,121 @@
 # Muse-Glimmer-1.5-30B benchmarks
 
+## muse-glimmer-1.5-30b-rocm10-vllm033-20261228-r2 (28 December 2026)
+
+This part belongs to the image below. It runs two new sets of weights: 3-bit with 3.43 bits a weight on average, 17.9 GB ([what is in it](README.md#the-new-3-bit-set)), and 4-bit with 3.59 bits, 18.5 GB ([what is in it](README.md#the-new-4-bit-set)). The speeds of short prompts were measured on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). The 3-bit set was measured on this image itself, the 4-bit set on the build before it. Each set ran once on each card with a fresh server, and nothing else ran on the machine. Reading a prompt was measured on one card for each set. The servers started through `run-muse-glimmer.sh` with no other option than the weight set and local folders for the weights.
+
+- Image: `ghcr.io/eliovp/paiton-vllm-plugin:muse-glimmer-1.5-30b-rocm10-vllm033-20261228-r2` @ `sha256:0957f6edebad5a5d2aea60ffdab89c1e7e514a2e1e2c683c7368deb51bec6119`
+- Benchmark: BetterBench 26.12.1.1, temperature 0.7, top-p 0.95, top-k 20. Every request has a unique beginning, so the prefix cache holds nothing of it but the first 128 tokens, the start of the chat template. With thinking, `reasoning_effort` is xhigh.
+- We read the card's memory clock during every part. A part with a low clock does not count and is repeated.
+- Raw results: [3-bit](benchmarks/2026-12-28-r2/3bit/) and [4-bit](benchmarks/2026-12-28-r2/4bit/), one JSON file for each part. We took out the host name and the card listing.
+
+### One request
+
+Medians in tokens per second, 20 replies for each category and column. The weighted decode is 30 % code, 20 % reasoning, 15 % prose, 15 % json, 10 % file_edit and 10 % summarization.
+
+| Category | 3-bit, thinking | 3-bit, no thinking | 4-bit, thinking | 4-bit, no thinking |
+|---|---|---|---|---|
+| chat | 285.4 | 195.9 | 286.8 | 201.5 |
+| code | 229.7 | 305.0 | 233.2 | 311.2 |
+| file_edit | 337.7 | 345.5 | 284.3 | 334.0 |
+| json | 308.0 | 373.8 | 293.2 | 365.6 |
+| math | 288.3 | 347.8 | 289.8 | 344.1 |
+| prose | 190.2 | 123.4 | 191.1 | 118.5 |
+| reasoning | 186.0 | 153.5 | 190.1 | 163.3 |
+| summarization | 364.2 | 375.9 | 357.1 | 417.4 |
+| **weighted decode** | **251.0** | **268.9** | **244.7** | **273.8** |
+| 95 % range | 237 to 274 | 249 to 291 | 227 to 266 | 256 to 305 |
+| each card alone | 254.1, 254.3 | 280.5, 263.6 | 249.1, 244.3 | 268.4, 281.1 |
+
+### Several requests at once
+
+48 requests a round, spread over all eight categories, with thinking. Total is all output tokens divided by the wall time; with more than one valid round it is their mean.
+
+| Requests | 3-bit, tok/s | rounds | 4-bit, tok/s | rounds |
+|---|---|---|---|---|
+| 1 | 226.0 | 221.5, 230.6 | 221.6 | 217.4, 225.8 |
+| 2 | 390.5 | 374.9, 400.5, 396.2 | 393.0 | 399.6, 394.2, 385.1 |
+| 4 | 634.2 | 608.8, 642.3, 651.5 | 621.4 | 629.0, 611.2, 624.0 |
+| 8 | 904.7 | 912.6, 883.4, 918.1 | 863.4 | 837.5, 875.7, 877.2 |
+
+### Reading a prompt
+
+One request, medians of 5 prompts up to 24K tokens and of 3 above. Tokens are the server's own count, with the 128 tokens of the chat template that come from the prefix cache.
+
+| Prompt, tokens, 3-bit / 4-bit | 3-bit, tok/s | first token, s | 4-bit, tok/s | first token, s |
+|---|---|---|---|---|
+| 1,678 / 1,658 | 3,424 | 0.49 | 3,509 | 0.47 |
+| 6,079 / 6,083 | 3,520 | 1.73 | 3,550 | 1.71 |
+| 11,916 / 11,896 | 3,507 | 3.40 | 3,541 | 3.35 |
+| 23,985 / 23,866 | 3,365 | 7.13 | 3,408 | 7.00 |
+| 46,820 / 46,819 | 3,125 | 14.98 | 3,176 | 14.74 |
+| 63,971 / 64,127 | 2,963 | 21.59 | 3,022 | 21.22 |
+
+### Long prompts
+
+One request at a time, with drafts, `reasoning_effort` low. "From the cache" is the next turn of the same conversation. Measured on this image, on 28 December: medians of 3 prompts at 128K and of 2 each at 256K and 512K. All three lengths ran with `--max-model-len 524288`. In the second half of a 512K prompt both cards ran their memory one step slower at times, in about 12 % of the readings; the first-token times are within 0.2 % of what the shorter prompts predict.
+
+| Prompt, set | First token, s | from the cache, s | decode, tok/s | hidden facts found |
+|---|---|---|---|---|
+| 128K, 3-bit | 51.5 | 0.14 | 136 | 6 of 6 |
+| 128K, 4-bit | 50.0 | 0.14 | 131 | 6 of 6 |
+| 256K, 3-bit | 137 | 0.21 | 109 | 4 of 4 |
+| 256K, 4-bit | 132 | 0.21 | 113 | 4 of 4 |
+| 512K, 3-bit | 410 | 0.32 | 90 | 4 of 4 |
+| 512K, 4-bit | 391 | 0.33 | 85 | 4 of 4 |
+
+### Old and new weights on the same build
+
+The 4-bit set of 24 December and the new one ran in the same job, on the same cards and with the same questions. Every run writes other replies, though, so a few percent in a decode speed can still be chance; the 95 % range of the new set stands above. Prompt reading varies much less, and so does the time a step takes: over the rounds of one set it differed by at most 2 %.
+
+| | 4-bit of 24 December | New 4-bit set |
+|---|---|---|
+| Decode, 1 request, with thinking, tok/s | 210.2 | 244.7 |
+| without thinking | 235.0 | 273.8 |
+| Total, 2 requests | 340.2 | 393.0 |
+| Total, 4 requests | 549.5 | 621.4 |
+| Total, 8 requests | 780.8 | 863.4 |
+| Time a step, 1 request, ms | 31.3 | 27.1 |
+| Time a step, 2 requests, ms | 31.6 | 27.4 |
+| Time a step, 4 requests, ms | 35.5 | 31.1 |
+| Time a step, 8 requests, ms | 36.1 | 31.7 |
+| Prompt reading, 6.1K tokens, tok/s | 3,613 | 3,550 |
+
+### v1 and v2 with 3 bits, measured on the same evening
+
+v1 is the image of 25 December with the 3-bit weights of 24 December, v2 this image with the new 3-bit set. Both ran on both cards with the same questions, so v1 has other figures here than in the version of 25 December. The table shows what an update brings, image and weights together; it cannot say how much comes from which. With one request a step takes 1.7 % longer than in v1 (25.9 instead of 25.5 ms), but it brings more tokens: 5.3 against 4.6 on average over each server's whole run, because v2 drafts 31 tokens a step and v1 drafted 15. Without thinking the difference in tok/s is within the scatter. Raw results of v1: [3bit-v1](benchmarks/2026-12-28-r2/3bit-v1/).
+
+| | v1 | v2 |
+|---|---|---|
+| Decode, 1 request, with thinking, tok/s | 210.4 | 251.0 |
+| 95 % range | 197 to 228 | 237 to 274 |
+| without thinking | 258.7 | 268.9 |
+| 95 % range | 231 to 279 | 249 to 291 |
+| Total, 2 requests | 336.7 | 390.5 |
+| Total, 4 requests | 507.8 | 634.2 |
+| Total, 8 requests | 727.7 | 904.7 |
+
+### Accuracy of the new sets
+
+Measured on an AMD Instinct MI355X, not on the R9700. KL: in the plugin's reference kernels, 64 most likely tokens a position. Answers: in stock vLLM with our 8-bit inputs, `reasoning_effort` xhigh, no drafter. In GSM8K and HumanEval the 3-bit set of 24 December had 16-bit inputs, which can only favour it.
+
+| | 3-bit of 24 December | New 3-bit set, 3.43 bits | 4-bit of 24 December | New 4-bit set, 3.59 bits |
+|---|---|---|---|---|
+| KL to the 16-bit model, 127 test texts | 0.056 | 0.052 | 0.032 | 0.048 |
+| KL, 359 reasoning texts | 0.034 | 0.033 | 0.024 | 0.030 |
+
+| Right answers | Asked | 16-bit model | 3-bit of 24 December | New 3-bit set | 4-bit of 24 December | New 4-bit set |
+|---|---|---|---|---|---|---|
+| GSM8K, 1,319 questions, 2 runs | 2,638 | 2,564 | 2,558 | 2,558 | 2,566 | 2,559 |
+| HumanEval, 164 tasks, 2 runs | 328 | 322 | 325 | 322 | 323 | 321 |
+| MMLU-Pro, fixed subset | 1,000 | 838 | 818 | 818 | 818 | 824 |
+| MMLU-Pro, 2,000 further questions, asked twice (temperature 0 / 1.0), not in "All" | 2,000 | not asked | 1,719 / 1,701 | 1,705 / 1,704 | 1,713 / 1,730 | 1,691 / 1,722 |
+| LiveCodeBench v6 | 175 | 146 | 139 | 143 | 146 | 143 |
+| All | 4,141 | 3,870 | 3,840 | 3,841 | 3,853 | 3,847 |
+| Hidden facts in long prompts | 40 | 40 | 40 | 40 | 40 | 40 |
+
+The parts below belong to the earlier versions. Their figures are those of the 3-bit and the 4-bit set of 24 December.
+
 ## r1 (24 December 2026)
 
 The speeds of short prompts were measured on the image below, in one run on 24 December 2026, 19:53 UTC. The long prompts were measured earlier on 24 December, on the build before it, with the same weights. All of it ran on the two AMD Radeon AI PRO R9700s of our test machine at 300 W (AMD Ryzen Threadripper 3960X, 256 GB of RAM). One card served the 3-bit set and the
