@@ -44,12 +44,14 @@ The driver paused the cards in 2 of these 18 reads: case reports, 4,031 tokens, 
 
 - Faster. Decode went from 77 to 81 tok/s, measured in turn on the same day. Reading a prompt didn't get faster: with 256 GB of RAM the time to the first token was between 0.6 % below and 1.1 % above r2's in our test. The prompt times of both versions are in [BENCHMARKS.md](BENCHMARKS.md).
 - PCs with 64 GB of RAM. The server now starts there. It works, but it is slow ([numbers](#what-to-expect-with-your-ram)).
-- Long prompts with 128 GB of RAM. 62K tokens of documentation took 39.6 s instead of 58.3 s to the first token, and 64K tokens of case reports 30.1 s instead of 42.8 s. The server now picks another way to use its expert cache at this size. We tested that before the image was built.
+- Long prompts with 128 GB of RAM. 62K tokens of documentation took 39.6 s instead of 58.3 s to the first token, and 64K tokens of case reports 30.1 s instead of 42.8 s. The server now picks another way to use its expert cache at this size. We compared the two ways before the image was built.
 - Repairs. Unusual sampling settings in a request can no longer stop the server. If other people can reach your server, please update.
 - Start. An empty or damaged record of the file check no longer stops every start: the files are checked again. The server now also respects a container memory limit on older systems (cgroup v1). `--offline` with an unfinished download gives a clear message.
 - Time limits. If a card doesn't finish a step within 120 s, or the CPU workers need more than 30 s, the server stops with a message. Before, it could wait forever.
 
 The weights are the same as for r1 and r2.
+
+On 29 December we changed the start script: with long texts, the answer sometimes started many seconds late. If you already run r3, pull the repository and start the server again ([details](#known-issues)).
 
 ## Start
 
@@ -61,7 +63,7 @@ bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh
 
 If docker says `denied`, run `docker logout ghcr.io` first; the images are public.
 
-To update from an older version, stop the running server first, because Docker refuses a second one with the same name. Then pull the repository and start again with the options you used before. The weights stay; only the new image is downloaded.
+To update from an older version, or to get the changed start script for r3, stop the running server first, because Docker refuses a second one with the same name. Then pull the repository and start again with the options you used before. The weights stay; only the new image is downloaded.
 
 ```bash
 docker stop paiton-ds41
@@ -111,7 +113,7 @@ drive straight onto the cards. While the server writes an answer, the cards hold
 cache at start-up and again after nearly every prompt, because the server needs that card memory to read a prompt.
 
 Desktop: on our test machine no monitor is connected to either card. The server fills the free memory of each card with experts. In our release test 390 to 400 MB were free on each card when the server was ready,
-and 390 MB at the lowest point. A desktop on one of the two R9700s leaves less room, and we haven't tested the server that way. If you can, connect the monitor to another graphics output.
+and 390 MB at the lowest point; with the shortcut for long prompts it was 368 to 378 MB. A desktop on one of the two R9700s leaves less room, and we haven't tested the server that way. If you can, connect the monitor to another graphics output.
 
 ### What to expect with your RAM
 
@@ -119,16 +121,15 @@ and 390 MB at the lowest point. A desktop on one of the two R9700s leaves less r
 |---|---|---|---|---|---|
 | 64 GB | 32.3 | 26.82 s | 79.39 s | 50.25 s | r3's image, one server |
 | 96 GB | 44.3 | 22.72 s | 65.48 s | 42.73 s | r3's image, one server |
-| 128 GB | 62.1 | 19.75 s | 39.61 s | 30.14 s | before the image was built, two servers |
-| 192 GB | 75.6 | 12.64 s | 38.37 s | 29.58 s | before the image was built, two servers |
+| 128 GB | 62.7 | 20.25 s | 38.29 s | 26.40 s | r3's image, one server |
+| 192 GB | 76.7 | 12.26 s | 37.77 s | 28.09 s | r3's image, one server |
 | 256 GB | 84.1 | 8.04 s | 24.67 s | 22.74 s | r3's image, two servers; case reports: r3's engine library, two servers |
 
-The time columns are the seconds to the first token. All servers ran on our 256 GB test machine on 27 December. We limited their memory to what Linux reports on a smaller PC
+The time columns are the seconds to the first token. All servers ran on our 256 GB test machine on 27 and 28 December. We limited their memory to what Linux reports on a smaller PC
 (62, 94, 125 and 188 GB; 228 GB for the full size). We haven't tested a real PC with less RAM: there the desktop and other programs share the memory, so close the big ones. Fewer memory channels can make it slower too.
-For 128 and 192 GB we used r3's engine library and the settings r3 picks at that size, inside r2's image. We haven't run r3's finished image at these two sizes.
-With 192 GB r3 still uses the cache as r2 did. That is why very long prompts are hardly faster there than with 128 GB.
+With 192 GB r3 still uses the cache as r2 did. That is why very long prompts are not clearly faster there than with 128 GB.
 Decode is each server's first pass over the 29 BetterBench prompts. r3's main decode number is the second pass, so the 256 GB row differs a little. Where two servers ran, the table has their mean. With one server per size, a difference of about 3 % in decode can be chance.
-Every long prompt was read for the first time on its server. The very first prompt after a start isn't in the table: one of 6,700 tokens took 15.4 s with 64 GB, 11.6 s with 96 GB and 5.6 s with 256 GB.
+Every long prompt was read for the first time on its server. The very first prompt after a start isn't in the table: one of 6,700 tokens took 15.4 s with 64 GB, 11.6 s with 96 GB, 13.4 s with 128 GB, 8.2 s with 192 GB and 5.6 s with 256 GB.
 These are speeds shortly after a start; we haven't measured them after hours of work.
 
 The kind of text matters: the case reports follow one sentence pattern and need fewer different experts than documentation or source code, so they are read faster.
@@ -136,7 +137,7 @@ The kind of text matters: the case reports follow one sentence pattern and need 
 (Samsung MZPLJ12T, PCIe 4.0 x8, 7.6 GB/s in our test). While it answered the 29 prompts of the decode test, the server read 1,028 GB from it with 96 GB of RAM and 1,899 GB with 64 GB, at 3.3 and 4.5 GB/s on average.
 These are reads, not writes. With a slower drive, expect lower speeds than ours, most of all with 64 and 96 GB. We haven't measured other drives.
 
-In our tests the answers were the same at every size. On the test machine, r3 gave the same 70 answers with 64 GB as with 96 GB, and the same 46 answers with 128 GB as with 192 GB. On our second machine, with two R9700S cards, we compared servers with
+In our tests the answers were the same at every size. On the test machine, r3 gave the same 70 answers with 64, 96, 128, 192 and 256 GB. On our second machine, with two R9700S cards, we compared servers with
 r3's engine limited to 62, 96, 125 and 128 GB with one that had every expert in RAM (the 128 GB server still used the cache as r2 does): the same 45 answers at temperature 0, at 96 GB also with the drive slowed to 1.5 GB/s. With the shortcut for long prompts we did this at 62 and 96 GB, and those answers matched too.
 
 With less than 256 GB the server is slower, both until the first word and after it. With 64 or 96 GB, reading a very long prompt takes much longer
@@ -144,7 +145,7 @@ than with full RAM, and longer again on a slow drive, so keep the weights on a f
 start are the slowest for their length.
 
 A long prompt needs nearly every expert once and can push the experts that decoding needs out of RAM. Since r2 the server keeps them there when the experts don't all
-fit. With 128 GB of RAM (125 to 128 GB reported) r3 no longer does that, because at this size long prompts are read faster without it and decode didn't get slower. At every other size below full RAM r3 uses the cache as r2 did. That includes 128 GB PCs where Linux reports less than 125 GB, or where you set `--memory` lower. The image with the shortcut wasn't tested that way and still keeps them. At the start the server prints what it found, for example:
+fit. With 128 GB of RAM (125 to 128 GB reported) r3 no longer does that, because at this size long prompts are read faster without it. The price: the prompt pushes the answer's experts out of the cache, so the answer right after a long prompt of documentation or code comes more slowly. After 62K tokens of documentation we measured 34.9 and 34.1 tok/s, against 51.1 and 49.9 the other way; the first token and an answer of 128 tokens together still took 43.3 s instead of 60.8 s. After 16K tokens they took about 0.9 s longer. The BetterBench decode test didn't get slower. At every other size below full RAM r3 uses the cache as r2 did. That includes 128 GB PCs where Linux reports less than 125 GB, or where you set `--memory` lower. The image with the shortcut wasn't tested that way and still keeps them. At the start the server prints what it found, for example:
 
 ```
 Paiton DS41-1214: this server may use 94 GB of RAM, 54 GB of it for the expert cache; the other experts are read from the drive, so answers will be slower than with 256 GB.
@@ -239,18 +240,18 @@ processor, and there the server skips picks with a small weight. With fewer toke
 When every expert ran on the cards and nothing was skipped, the answers with and without it were identical, but that was one test
 with one 16K prompt and a second turn, 321 tokens. We don't know how much of the difference comes from the skipping.
 
-These are r2's times. We haven't measured r3 with the shortcut on this machine yet.
-
-| Prompt | r2, default | r2 with the shortcut |
+| Prompt | r3, default | r3 with the shortcut |
 |---|---|---|
-| about 11.8K tokens | 5.67 s (5.52-5.81) | 4.33 s (4.22-8.16) |
-| 16,104 tokens | 7.14 s (7.11-7.27) | 5.86 s (5.72-6.05) |
-| about 23.5K tokens | 9.05 s (8.82-9.23) | 7.58 s (7.45-8.58) |
-| 63,863 tokens | 22.50 s (22.49-22.57) | 20.91 s (20.72-21.12) |
+| about 11.8K tokens | 5.71 s (5.61-5.94) | 4.30 s (4.21-4.38) |
+| Case reports, 16,104 tokens | 7.11 / 7.33 s | 5.90 / 5.75 s |
+| Documentation, 16,028 tokens | 8.14 / 7.95 s | 6.59 s |
+| about 23.5K tokens | 9.12 s (8.94-9.37) | 7.62 s (7.47-7.73) |
+| Documentation, 62,028 tokens | 24.79 / 24.56 s | 22.84 s |
+| Case reports, 63,863 tokens | 22.87 / 22.61 s | 20.92 / 20.44 s |
 
-Medians of three fresh servers, with the range in brackets. The rows with exact numbers are case reports, the other two are BetterBench prompts behind long text. The slowest reads with the shortcut had a pause of the cards by the driver in them: 3.9 s in the 8.16 s at 11.8K tokens, 1.1 s in the 8.58 s at 23.5K.
+First reads on fresh servers, one number per server. The 11.8K and 23.5K rows are BetterBench prompts behind long text: median and range of 16 reads on two servers. The default image ran on 27 December, the shortcut image on 28 December. Decode with the shortcut was 80.5 tok/s in the second BetterBench pass, on one server.
 
-**Quality: two tests failed, the third and largest passed.** All three ran before r3. The full release test ran only on r3's default image. With the shortcut we tested r3's engine on a second machine, where it gave the same answers as r2's, and the finished image only in short tests on the cards. We fixed each rule before its test.
+**Quality: two tests failed, the third and largest passed.** All three ran before r3. For r3 we checked that the shortcut image gives the same answers as r2's shortcut image: its release test on 28 December passed. We fixed each rule before its test.
 The first compared our own answers with and without the shortcut. The first choice had to be the same at 99 % of 845 positions, so at 8 of them at most it could differ. After 455 positions it already differed at 10, and we stopped. The KL between the two was 0.0024; the limit was 0.002.
 The second compared both with the original model: on six new texts, the KL to the original model may grow by at
 most 0.002, at the upper end of the 95 % interval. It grew by 0.0006 on average, but the interval runs from -0.0023 to +0.0047, so
@@ -338,8 +339,12 @@ Numbers in this list come from r1 or earlier builds, unless we name another vers
   source code, translated mode is the default for these cards on Intel boards with VT-d switched on, and on AMD boards from Linux 7.4 on. An AMD board can
   be in this mode with an older kernel too: our second machine is, with kernel 6.17. We haven't measured a desktop PC in this mode, and we haven't tested whether another mode helps. A fix was proposed to the kernel developers in May and June 2026, but on 24 December we didn't
   find it in the main kernel yet.
-- The driver sometimes pauses the graphics cards for a moment. In r1's release test 9 of 99 prompt requests were held up like that for more than 0.2 s, 3 of them for more than a second, at most 2.7 s. Over five test runs that day, on two builds and in two configurations, it was 31 of 452; in one earlier run it was 18 of 174, at most 5.2 s. Most of this happens soon after a start. Over 23 server starts, the pauses in the first five minutes added up to 2.8 s on a typical start, and to between 0.1 and 10.2 s in all, whether or not a request was running. Six servers ran for 9 to 14 minutes: after the first five minutes, five of them had no pause of 0.05 s or more, and one had a single pause of 0.12 s. We don't know how it is after hours.
-  We haven't proven the cause yet. In r3's release test the driver held up 3 of 90 prompt requests for more than 0.2 s, at most 2.3 s.
+- Answers that start many seconds late. With long texts, the answer sometimes started many seconds later than usual. Since 29 December `run-ds41.sh` starts the server with a setting that stopped this in our test. To get it, stop the server, pull the repository and start again ([commands](#start)). The image and the weights stay the same.
+  The cause: Linux sometimes moves memory that the cards are using, and the driver stops both cards each time. With `HSA_USERPTR_FOR_PAGED_MEM=0` the driver provides part of that memory itself, and Linux can't move that part.
+  We tested r3's image on our test machine with four fresh servers without the setting and four with it, in turn, each with 31 prompts of about 11.8K tokens. Without it, the driver held up 10 of 124 requests for more than 0.2 s, and the longest wait for the first token was 14.0 s. With it, none of 124 was held up, and the longest wait was 5.9 s. The answers were the same. They were also the same on one server limited to 94 GB of memory and on one limited to 62 GB, and no request was held up there either. [BENCHMARKS.md](BENCHMARKS.md#late-first-tokens) has the numbers.
+  Not tested with the setting: decode speed on r3, the image with the [shortcut for long prompts](#shortcut-for-long-prompts) (the script sets it there too), a PC that really has 64 GB of RAM, servers that run for hours, and machines that run the cards with translated memory addresses (see the point above). All other speeds in this README were measured without it.
+  The setting takes 2.6 GB of the memory that the driver may use, by default half of your RAM. If you start the image with your own `docker run`, add `-e HSA_USERPTR_FOR_PAGED_MEM=0`. If the server starts more slowly or not at all with it, this switches it off:
+  `HSA_USERPTR_FOR_PAGED_MEM=1 bash models/DeepSeek-V4.1-Flash-1214/run-ds41.sh`
 - Another program that uses a lot of memory on the same machine can pause requests for seconds at a time, even if it uses
   little CPU: the kernel then moves memory pages the cards are using. In one case, on an earlier build, 11.8K-token
   prompts took 22 to 67 s instead of about 9 while a test script ran beside the server. Leave the machine to the server

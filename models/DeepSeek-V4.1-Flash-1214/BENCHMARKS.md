@@ -35,7 +35,18 @@ The servers for case reports and BetterBench prompts ran in the order r2, r3, r3
 | Source code, 16,028 tokens | 8.30 / 8.15 | 8.30 / 8.21 |
 | Source code, 62,028 tokens | 24.96 / 25.01 | 25.40 / 24.83 |
 
-We haven't measured r3 with the shortcut for long prompts on this machine yet. The full release test ran only on the default image. With the shortcut we tested r3's engine on a second machine, where it gave the same answers as r2's, and the finished image only in short tests on the cards. r2's times with it are [below](#r2-2026-12-25).
+The image with the shortcut for long prompts passed its own release test on 28 December. It gave the same answers as r2's shortcut image. Decode in the second BetterBench pass was 80.5 tok/s against 77.4 for r2's shortcut image, one server each. Its prompt times, in the same form as above:
+
+| Prompt | r3 with the shortcut |
+|---|---|
+| Case reports, 4,031 tokens | 2.80 / 2.79 |
+| BetterBench, about 11.8K tokens | 4.30 (4.21-4.38) |
+| Case reports, 16,104 tokens | 5.90 / 5.75 |
+| BetterBench, about 23.5K tokens | 7.62 (7.47-7.73) |
+| Case reports, 63,863 tokens | 20.92 / 20.44 |
+| Documentation, 4,028 / 16,028 / 62,028 tokens | 3.30 / 6.59 / 22.84 (one server) |
+| Source code, 4,028 / 16,028 / 62,028 tokens | 3.31 / 6.83 / 22.58 (one server) |
+
 In r3's release test the driver held up 3 of 90 prompt requests for more than 0.2 s, at most 2.3 s. Read a second time on the same servers, without a pause, the 4,031 tokens took 2.75 s. The driver also held up r2 in 3 of the first reads of case reports: 63,863 tokens, 3.3 s; 4,031 tokens, 1.8 s; 63,863 tokens, 4.1 s. So the table above makes r2 look slower there than it is.
 
 Without the reads that a driver pause of more than 0.2 s held up, and with the second reads included, r3 against r2 (a minus sign means that r3 is faster):
@@ -60,30 +71,31 @@ Without the reads that a driver pause of more than 0.2 s held up, and with the s
 |---|---|---|---|---|---|
 | 64 GB | 32.3 | 26.82 s | 79.39 s | 50.25 s | r3's image, one server |
 | 96 GB | 44.3 | 22.72 s | 65.48 s | 42.73 s | r3's image, one server |
-| 128 GB | 62.1 | 19.75 s | 39.61 s | 30.14 s | before the image was built, two servers |
-| 192 GB | 75.6 | 12.64 s | 38.37 s | 29.58 s | before the image was built, two servers |
+| 128 GB | 62.7 | 20.25 s | 38.29 s | 26.40 s | r3's image, one server |
+| 192 GB | 76.7 | 12.26 s | 37.77 s | 28.09 s | r3's image, one server |
 | 256 GB | 84.1 | 8.04 s | 24.67 s | 22.74 s | r3's image, two servers; case reports: r3's engine library, two servers |
 
-The time columns are the seconds to the first token. All servers ran on our 256 GB test machine on 27 December. We limited their memory to what Linux reports on a smaller PC
+The time columns are the seconds to the first token. All servers ran on our 256 GB test machine on 27 and 28 December. We limited their memory to what Linux reports on a smaller PC
 (62, 94, 125 and 188 GB; 228 GB for the full size). We haven't tested a real PC with less RAM: there the desktop and other programs share the memory, so close the big ones. Fewer memory channels can make it slower too.
-For 128 and 192 GB we used r3's engine library and the settings r3 picks at that size, inside r2's image. We haven't run r3's finished image at these two sizes.
-With 192 GB r3 still uses the cache as r2 did. That is why very long prompts are hardly faster there than with 128 GB.
+With 192 GB r3 still uses the cache as r2 did. That is why very long prompts are not clearly faster there than with 128 GB.
 Decode is each server's first pass over the 29 BetterBench prompts. r3's main decode number is the second pass, so the 256 GB row differs a little. Where two servers ran, the table has their mean. With one server per size, a difference of about 3 % in decode can be chance.
-Every long prompt was read for the first time on its server. The very first prompt after a start isn't in the table: one of 6,700 tokens took 15.4 s with 64 GB, 11.6 s with 96 GB and 5.6 s with 256 GB.
+Every long prompt was read for the first time on its server. The very first prompt after a start isn't in the table: one of 6,700 tokens took 15.4 s with 64 GB, 11.6 s with 96 GB, 13.4 s with 128 GB, 8.2 s with 192 GB and 5.6 s with 256 GB.
 These are speeds shortly after a start; we haven't measured them after hours of work.
 
 The kind of text matters: the case reports follow one sentence pattern and need fewer different experts than documentation or source code, so they are read faster.
 **Your drive matters.** With less than 256 GB the server reads experts from the drive while it works. Our test machine has a fast data-centre SSD
-(Samsung MZPLJ12T, PCIe 4.0 x8, 7.6 GB/s in our test). While it answered the 29 prompts of the decode test, the server read 1,028 GB from it with 96 GB of RAM and 1,899 GB with 64 GB, at 3.3 and 4.5 GB/s on average.
+(Samsung MZPLJ12T, PCIe 4.0 x8, 7.6 GB/s in our test). While it answered the 29 prompts of the decode test, the server read 102 GB from it with 192 GB of RAM, 354 GB with 128 GB, 1,028 GB with 96 GB and 1,899 GB with 64 GB, the last two at 3.3 and 4.5 GB/s on average.
 These are reads, not writes. With a slower drive, expect lower speeds than ours, most of all with 64 and 96 GB. We haven't measured other drives.
 
-Decode in the second pass was 46.3 tok/s with 96 GB and 31.7 with 64 GB. More prompt times with r3's image, one server per size:
+Decode in the second pass was 79.6 tok/s with 192 GB, 62.5 with 128 GB, 46.3 with 96 GB and 31.7 with 64 GB. More prompt times with r3's image, one server per size:
 
-| Prompt | 96 GB | 64 GB |
-|---|---|---|
-| Case reports, 4,031 / 16,104 / 63,863 tokens | 7.76 / 14.37 / 42.73 s | 9.34 / 17.25 / 50.25 s |
-| Documentation, 4,028 / 16,028 / 62,028 tokens | 12.45 / 22.72 / 65.48 s | 14.82 / 26.82 / 79.39 s |
-| Source code, 4,028 / 16,028 / 62,028 tokens | 12.18 / 23.00 / 66.34 s | 15.03 / 27.19 / 79.91 s |
+| Prompt | 192 GB | 128 GB | 96 GB | 64 GB |
+|---|---|---|---|---|
+| Case reports, 4,031 / 16,104 / 63,863 tokens | 3.77 / 9.09 / 28.09 s | 4.69 / 9.25 / 26.40 s | 7.76 / 14.37 / 42.73 s | 9.34 / 17.25 / 50.25 s |
+| Documentation, 4,028 / 16,028 / 62,028 tokens | 5.73 / 12.26 / 37.77 s | 13.20 / 20.25 / 38.29 s | 12.45 / 22.72 / 65.48 s | 14.82 / 26.82 / 79.39 s |
+| Source code, 4,028 / 16,028 / 62,028 tokens | 5.85 / 12.62 / 37.79 s | 13.71 / 20.73 / 38.56 s | 12.18 / 23.00 / 66.34 s | 15.03 / 27.19 / 79.91 s |
+
+The 4K prompts of documentation and source code ran right behind a 64K prompt. With less than 256 GB they show a cache that another prompt has just filled, not a fresh server.
 
 With 128 GB we compared both ways to use the expert cache on fresh servers in mirrored order, two of each, before the image was built. r2 keeps the experts that decoding uses in RAM while it reads a long prompt. r3 doesn't do that at this size.
 
@@ -93,12 +105,31 @@ With 128 GB we compared both ways to use the expert cache on fresh servers in mi
 | Case reports, 63,863 tokens | 29.94 / 30.33 s | 43.86 / 41.73 s |
 | Documentation, 16,028 tokens | 19.77 / 19.73 s | 19.69 / 19.57 s |
 | Decode, first BetterBench pass | 62.17 / 62.07 tok/s | 60.10 / 59.91 tok/s |
+| Decode right after documentation, 62,028 tokens | 34.9 / 34.1 tok/s | 51.1 / 49.9 tok/s |
+| Decode right after documentation, 16,028 tokens | 30.2 / 30.6 tok/s | 36.0 / 36.9 tok/s |
+
+With r3's choice the prompt pushes the answer's experts out of the cache, so the answer right behind a long prompt comes more slowly. First token and an answer of 128 tokens together took 43.3 / 43.3 s against 60.8 / 60.8 s after 62,028 tokens, and 24.0 / 23.9 s against 23.2 / 23.0 s after 16,028. After the case reports the answer was not slower.
+
+### Late first tokens
+
+Measured on 29 December on the test machine with r3's published image. Eight fresh servers: four started as published on 28 December, four with `HSA_USERPTR_FOR_PAGED_MEM=0`, in turn. Each read the same 31 prompts of 11.6K to 11.9K tokens. `run-ds41.sh` passes the setting since 29 December.
+
+| 124 requests each | Without the setting | With it |
+|---|---|---|
+| Held up by the driver for more than 0.2 s | 10 | 0 |
+| Longest hold-up | 8.5 s | 0.05 s |
+| Average time to the first token | 5.88 s | 5.64 s |
+| Longest time to the first token, per server | 14.0 / 5.8 / 8.9 / 5.8 s | 5.8 / 5.9 / 5.8 / 5.9 s |
+
+All 10 were on two of the four servers. In the reads that weren't held up, the setting made no difference (5.63 and 5.64 s).
+One more server each ran with the setting and its memory limited to 94 and 62 GB: no request was held up, and the longest first token took 9.7 and 11.5 s. All ten servers gave the same answers (16 tokens per prompt).
+We didn't measure decode with the setting on r3. All other numbers on this page were measured without it.
 
 ### Same answers
 
 At temperature 0, r3 gave the same answers as r1 on all 58 BetterBench requests and on the eight test requests of 5 to 63,863 prompt tokens, token for token, on every server. On 12 more long texts and on the log-probabilities of 4 others it matched r2.
 That is why the accuracy results under r1 carry over. We didn't repeat them for r3.
-With less RAM the answers stayed the same too: 70 answers with 64 GB as with 96 GB, and 46 with 128 GB as with 192 GB on the test machine. On our second machine (two R9700S cards), 45 answers with 62, 96, 125 and 128 GB matched those of a server with every expert in RAM (the 128 GB server still used the cache as r2 does), and with the shortcut the same held at 62 and 96 GB.
+With less RAM the answers stayed the same too: 70 answers were equal with 64, 96, 128, 192 and 256 GB on the test machine. On our second machine (two R9700S cards), 45 answers with 62, 96, 125 and 128 GB matched those of a server with every expert in RAM (the 128 GB server still used the cache as r2 does), and with the shortcut the same held at 62 and 96 GB.
 
 ## r2 (2026-12-25)
 
@@ -192,7 +223,7 @@ kernel 6.17.0-1028-oem, IOMMU in identity mode. One server at a time, nothing el
   (58 per server, both passes). The earlier runs compared the first
   200 characters of each answer, the release test the whole answers.
 - Pauses: the driver sometimes pauses the cards. In the test of this release 9 of 99 prompt requests were held up like that for more than 0.2 s, 3 of them for more than a second, at most 2.7 s. Over five test runs that day, on two builds and in two configurations, it was 31 of 452; in one earlier run it was 18 of 174, at most 5.2 s. Most of this happens soon after a start. Over 23 server starts, the pauses in the first five minutes added up to 2.8 s on a typical start, and to between 0.1 and 10.2 s in all, whether or not a request was running. Six servers ran for 9 to 14 minutes: after the first five minutes, five of them had no pause of 0.05 s or more, and one had a single pause of 0.12 s. We don't know how it is after hours.
-  We haven't proven the cause yet. Single requests are never left out because of a pause; a whole server is, if our
+  On 29 December we found a cause and changed the start script, see [r3](#late-first-tokens). Single requests are never left out because of a pause; a whole server is, if our
   check of the host stops it (next point).
   On another machine with two R9700S cards we also tested the exchange between the cards: eight whole requests, run on r1's
   build while we provoked such pauses, gave exactly the same results as without them.

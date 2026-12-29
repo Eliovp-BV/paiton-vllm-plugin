@@ -55,7 +55,7 @@ fi
 TTY=(); [[ -t 0 ]] && TTY=(-it)
 CMD=(docker run --rm "${TTY[@]}" --name paiton-ds41 "${DEVS[@]}" "${GROUPS_[@]}" --ipc host
   --cap-add SYS_NICE --ulimit memlock=-1 --ulimit core=0 --memory "$MEM" --memory-swap "$MEM"
-  -e PAITON_HOST_PORT="$PORT" -e DS41_TIER_SCAN -e DS41_TP2_TIMEOUT_S -p "$HOST:$PORT:8000" -v "$MODELS:/models" "$IMAGE" "${ARGS[@]}")
+  -e PAITON_HOST_PORT="$PORT" -e DS41_TIER_SCAN -e DS41_TP2_TIMEOUT_S -e HSA_USERPTR_FOR_PAGED_MEM="${HSA_USERPTR_FOR_PAGED_MEM:-0}" -p "$HOST:$PORT:8000" -v "$MODELS:/models" "$IMAGE" "${ARGS[@]}")
 printf 'GPU: %s\n' "${cards[@]}"
 if ((DRY)); then printf '%q ' "${CMD[@]}"; echo; exit 0; fi
 mkdir -p "$MODELS"
